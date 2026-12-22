@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/arabic_text_utils.dart';
 import '../../state/app_state.dart';
@@ -30,7 +31,10 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
   bool _isLandscape = false;
   int _currentPage = 1;
   int _totalPages = 1;
-  bool _initialized = false;
+  /// موضع القارئ في النص، لا يتغير إلا بانتقال المستخدم
+  int? _anchor;
+  List<int> _pageStarts = const [0];
+  String? _layoutKey;
   double? _sliderDragValue;
 
   @override
@@ -70,6 +74,7 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
           id: widget.bookId,
           lastPage: _currentPage,
           totalPages: _totalPages,
+          readOffset: _anchor,
         );
     await _restoreSystemUi();
     if (mounted) Navigator.of(context).pop();
@@ -90,14 +95,21 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
     );
   }
 
-  void _jumpToPage(int target) {
-    final clamped = target.clamp(1, _totalPages);
-    setState(() => _currentPage = clamped);
+  /// انتقال المستخدم إلى صفحة: يحدّث موضعه ويحفظه
+  void _onUserPage(int page) {
+    _anchor = _pageStarts[page - 1];
+    setState(() => _currentPage = page);
     context.read<AppState>().updateBookProgress(
           id: widget.bookId,
-          lastPage: clamped,
+          lastPage: page,
           totalPages: _totalPages,
+          readOffset: _anchor,
         );
+  }
+
+  void _jumpToPage(int target) {
+    final clamped = target.clamp(1, _totalPages);
+    _onUserPage(clamped);
     if (_pageController != null && _pageController!.hasClients) {
       _pageController!.jumpToPage(clamped - 1);
     }
@@ -110,7 +122,9 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
     final controller = TextEditingController(text: '$_currentPage');
     final target = await showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => ControllerScope(
+        controllers: [controller],
+        child: AlertDialog(
         title: const Text('الانتقال السريع إلى صفحة'),
         content: TextField(
           controller: controller,
@@ -137,8 +151,8 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
           ),
         ],
       ),
+      ),
     );
-    controller.dispose();
     if (target != null) _jumpToPage(target);
   }
 
@@ -184,12 +198,28 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
     );
     _totalPages = math.max(1, pages.length);
 
-    if (!_initialized) {
-      _initialized = true;
-      _currentPage = book.lastPage.clamp(1, _totalPages);
+    _pageStarts = ArabicTextUtils.pageStartOffsets(pages);
+
+    // عند أول فتح أو تغيّر التقسيم أو طريقة العرض: نعود إلى الموضع نفسه
+    final layoutKey =
+        '$charsPerPage-${settings.horizontalScroll}-${book.textContent?.hashCode}';
+    if (_layoutKey != layoutKey) {
+      _layoutKey = layoutKey;
+      _anchor ??= book.readOffset ??
+          _pageStarts[book.lastPage.clamp(1, _totalPages) - 1];
+      _currentPage = ArabicTextUtils.pageForOffset(_pageStarts, _anchor!);
+      final old = _pageController;
       _pageController = PageController(initialPage: _currentPage - 1);
-    } else if (_currentPage > _totalPages) {
-      _currentPage = _totalPages;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        old?.dispose();
+        if (!mounted) return;
+        context.read<AppState>().updateBookProgress(
+              id: widget.bookId,
+              lastPage: _currentPage,
+              totalPages: _totalPages,
+              readOffset: _anchor,
+            );
+      });
     }
 
     final mode = settings.themeMode;
@@ -308,17 +338,12 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
             // محتوى الكتاب النصي
             settings.horizontalScroll
                 ? PageView.builder(
+                    key: ValueKey(_layoutKey),
                     controller: _pageController,
                     reverse: false,
                     itemCount: _totalPages,
                     onPageChanged: (index) {
-                      final pageNum = index + 1;
-                      setState(() => _currentPage = pageNum);
-                      context.read<AppState>().updateBookProgress(
-                            id: widget.bookId,
-                            lastPage: pageNum,
-                            totalPages: _totalPages,
-                          );
+                      if (index + 1 != _currentPage) _onUserPage(index + 1);
                     },
                     itemBuilder: (_, index) => buildPageContent(index),
                   )
@@ -469,7 +494,7 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
                           onPressed: _currentPage > 1
                               ? () => _jumpToPage(_currentPage - 1)
                               : null,
-                          icon: const Icon(Icons.chevron_right_rounded),
+                          icon: const Icon(Icons.chevron_left_rounded),
                           color: barFg,
                           tooltip: 'الصفحة السابقة',
                         ),
@@ -496,7 +521,7 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
                           onPressed: _currentPage < _totalPages
                               ? () => _jumpToPage(_currentPage + 1)
                               : null,
-                          icon: const Icon(Icons.chevron_left_rounded),
+                          icon: const Icon(Icons.chevron_right_rounded),
                           color: barFg,
                           tooltip: 'الصفحة التالية',
                         ),

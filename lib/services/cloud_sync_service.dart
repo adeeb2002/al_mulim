@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../models/book_model.dart';
@@ -155,7 +157,94 @@ class CloudSyncService {
     }
   }
 
-  /// مزامنة ثنائية الاتجاه بين اللقطة المحلية وCloud Firestore مع دمج ذكي حسب updatedAt
+  /// حد المستند الواحد في Firestore هو 1 ميغابايت (مع هامش أمان)
+  static const int _maxDocBytes = 900000;
+  static const int _maxBatchBytes = 4000000;
+  static const int _maxBatchWrites = 400;
+
+  @visibleForTesting
+  static bool fitsInCloud(BookModel book) =>
+      _sizeOf(book.toJson(includeLocalPath: false)) <= _maxDocBytes;
+
+  static int _sizeOf(Map<String, dynamic> data) =>
+      utf8.encode(jsonEncode(data)).length;
+
+  /// دمج اللقطة المحلية مع السحابية: الأحدث (updatedAt) يغلب، والحذف من أي
+  /// جهاز (شواهد الحذف) يغلب على الجميع.
+  @visibleForTesting
+  static LocalSnapshot mergeSnapshots(
+    LocalSnapshot local, {
+    Iterable<Map<String, dynamic>> remoteBooks = const [],
+    Iterable<Map<String, dynamic>> remoteTasks = const [],
+    Iterable<Map<String, dynamic>> remoteNotes = const [],
+    Map<String, dynamic>? remoteState,
+    Set<String> remoteDeletedIds = const {},
+  }) {
+    final deleted = {...local.deletedIds, ...remoteDeletedIds};
+
+    final books = {for (final b in local.books) b.id: b};
+    for (final data in remoteBooks) {
+      final existing = books[data['id']];
+      final remote = BookModel.fromJson(data, localPdfPath: existing?.pdfPath);
+      if (existing == null || remote.updatedAt.isAfter(existing.updatedAt)) {
+        books[remote.id] = remote;
+      }
+    }
+
+    final tasks = {for (final t in local.tasks) t.id: t};
+    for (final data in remoteTasks) {
+      final remote = TaskModel.fromJson(data);
+      final existing = tasks[remote.id];
+      if (existing == null || remote.updatedAt.isAfter(existing.updatedAt)) {
+        tasks[remote.id] = remote;
+      }
+    }
+
+    final notes = {for (final n in local.notes) n.id: n};
+    for (final data in remoteNotes) {
+      final remote = NoteModel.fromJson(data);
+      final existing = notes[remote.id];
+      if (existing == null || remote.updatedAt.isAfter(existing.updatedAt)) {
+        notes[remote.id] = remote;
+      }
+    }
+
+    books.removeWhere((id, _) => deleted.contains(id));
+    tasks.removeWhere((id, _) => deleted.contains(id));
+    notes.removeWhere((id, _) => deleted.contains(id));
+
+    var quran = local.quranState;
+    var counter = local.counterState;
+    var history = local.calculatorHistory;
+    if (remoteState != null) {
+      final rawQuran = remoteState['quranState'];
+      if (rawQuran is Map<String, dynamic>) {
+        final remote = QuranTrackerState.fromJson(rawQuran);
+        if (remote.updatedAt.isAfter(quran.updatedAt)) quran = remote;
+      }
+      final rawCounter = remoteState['counterState'];
+      if (rawCounter is Map<String, dynamic>) {
+        final remote = MatnCounterState.fromJson(rawCounter);
+        if (remote.updatedAt.isAfter(counter.updatedAt)) counter = remote;
+      }
+      final rawHistory = remoteState['calculatorHistory'];
+      if (rawHistory is List<dynamic> && history.isEmpty) {
+        history = rawHistory.whereType<String>().toList();
+      }
+    }
+
+    return LocalSnapshot(
+      books: books.values.map((b) => b.copyWith(cloudSynced: true)).toList(),
+      quranState: quran,
+      counterState: counter,
+      tasks: tasks.values.toList(),
+      notes: notes.values.toList(),
+      calculatorHistory: history,
+      deletedIds: const [],
+    );
+  }
+
+  /// مزامنة ثنائية الاتجاه بين اللقطة المحلية وCloud Firestore
   Future<SyncResult> syncSnapshot(LocalSnapshot local) async {
     if (!_firebaseAvailable || _firestore == null) {
       return const SyncResult(
@@ -177,142 +266,86 @@ class CloudSyncService {
       final booksCol = userDoc.collection('books');
       final tasksCol = userDoc.collection('tasks');
       final notesCol = userDoc.collection('notes');
+      final deletedCol = userDoc.collection('deleted');
       final stateDoc = userDoc.collection('meta').doc('state');
 
       // 1) جلب البيانات السحابية
-      final remoteBooksSnap = await booksCol.get();
-      final remoteTasksSnap = await tasksCol.get();
-      final remoteNotesSnap = await notesCol.get();
-      final remoteStateSnap = await stateDoc.get();
+      final remoteBooks = await booksCol.get();
+      final remoteTasks = await tasksCol.get();
+      final remoteNotes = await notesCol.get();
+      final remoteDeleted = await deletedCol.get();
+      final remoteState = await stateDoc.get();
 
-      // حفظ المسارات المحلية لملفات PDF حسب المعرّف حتى لا تُفقد عند الدمج
-      final localPdfPaths = <String, String?>{
-        for (final b in local.books) b.id: b.pdfPath,
-      };
-      final deletedSet = local.deletedIds.toSet();
-
-      // 2) دمج الكتب (المكتبة ومصنفاتي)
-      final mergedBooks = <String, BookModel>{};
-      for (final b in local.books) {
-        mergedBooks[b.id] = b;
-      }
-      for (final doc in remoteBooksSnap.docs) {
-        if (deletedSet.contains(doc.id)) continue;
-        final remote = BookModel.fromJson(
-          doc.data(),
-          localPdfPath: localPdfPaths[doc.id],
-        );
-        final existing = mergedBooks[remote.id];
-        if (existing == null || remote.updatedAt.isAfter(existing.updatedAt)) {
-          mergedBooks[remote.id] = remote.copyWith(cloudSynced: true);
-        }
-      }
-
-      // 3) دمج المهام
-      final mergedTasks = <String, TaskModel>{};
-      for (final t in local.tasks) {
-        mergedTasks[t.id] = t;
-      }
-      for (final doc in remoteTasksSnap.docs) {
-        if (deletedSet.contains(doc.id)) continue;
-        final remote = TaskModel.fromJson(doc.data());
-        final existing = mergedTasks[remote.id];
-        if (existing == null || remote.updatedAt.isAfter(existing.updatedAt)) {
-          mergedTasks[remote.id] = remote;
-        }
-      }
-
-      // 4) دمج الملاحظات
-      final mergedNotes = <String, NoteModel>{};
-      for (final n in local.notes) {
-        mergedNotes[n.id] = n;
-      }
-      for (final doc in remoteNotesSnap.docs) {
-        if (deletedSet.contains(doc.id)) continue;
-        final remote = NoteModel.fromJson(doc.data());
-        final existing = mergedNotes[remote.id];
-        if (existing == null || remote.updatedAt.isAfter(existing.updatedAt)) {
-          mergedNotes[remote.id] = remote;
-        }
-      }
-
-      // 5) دمج حالة القرآن وعداد التكرار وسجل الحاسبة
-      QuranTrackerState mergedQuran = local.quranState;
-      MatnCounterState mergedCounter = local.counterState;
-      List<String> mergedCalcHistory = local.calculatorHistory;
-
-      if (remoteStateSnap.exists && remoteStateSnap.data() != null) {
-        final data = remoteStateSnap.data()!;
-        if (data['quranState'] is Map<String, dynamic>) {
-          final remoteQuran = QuranTrackerState.fromJson(
-            data['quranState'] as Map<String, dynamic>,
-          );
-          if (remoteQuran.updatedAt.isAfter(local.quranState.updatedAt)) {
-            mergedQuran = remoteQuran;
-          }
-        }
-        if (data['counterState'] is Map<String, dynamic>) {
-          final remoteCounter = MatnCounterState.fromJson(
-            data['counterState'] as Map<String, dynamic>,
-          );
-          if (remoteCounter.updatedAt.isAfter(local.counterState.updatedAt)) {
-            mergedCounter = remoteCounter;
-          }
-        }
-        if (data['calculatorHistory'] is List<dynamic> &&
-            local.calculatorHistory.isEmpty) {
-          mergedCalcHistory = (data['calculatorHistory'] as List<dynamic>)
-              .whereType<String>()
-              .toList();
-        }
-      }
-
-      // 6) رفع التعديلات والمحذوفات إلى Firestore عبر WriteBatch
-      final batch = _firestore!.batch();
-      for (final delId in deletedSet) {
-        batch.delete(booksCol.doc(delId));
-        batch.delete(tasksCol.doc(delId));
-        batch.delete(notesCol.doc(delId));
-      }
-      for (final book in mergedBooks.values) {
-        batch.set(
-          booksCol.doc(book.id),
-          book.toJson(includeLocalPath: false),
-          SetOptions(merge: true),
-        );
-      }
-      for (final task in mergedTasks.values) {
-        batch.set(tasksCol.doc(task.id), task.toJson(), SetOptions(merge: true));
-      }
-      for (final note in mergedNotes.values) {
-        batch.set(notesCol.doc(note.id), note.toJson(), SetOptions(merge: true));
-      }
-      batch.set(
-        stateDoc,
-        {
-          'quranState': mergedQuran.toJson(),
-          'counterState': mergedCounter.toJson(),
-          'calculatorHistory': mergedCalcHistory.take(40).toList(),
-          'updatedAt': DateTime.now().toIso8601String(),
-        },
-        SetOptions(merge: true),
+      // 2) الدمج
+      final merged = mergeSnapshots(
+        local,
+        remoteBooks: remoteBooks.docs.map((d) => d.data()),
+        remoteTasks: remoteTasks.docs.map((d) => d.data()),
+        remoteNotes: remoteNotes.docs.map((d) => d.data()),
+        remoteState: remoteState.data(),
+        remoteDeletedIds: remoteDeleted.docs.map((d) => d.id).toSet(),
       );
+
+      // 3) الرفع على دفعات لا تتجاوز حدود Firestore
+      var batch = _firestore!.batch();
+      var writes = 0;
+      var bytes = 0;
+      Future<void> reserve(int size) async {
+        if (writes > 0 &&
+            (writes >= _maxBatchWrites || bytes + size > _maxBatchBytes)) {
+          await batch.commit();
+          batch = _firestore!.batch();
+          writes = 0;
+          bytes = 0;
+        }
+        writes++;
+        bytes += size;
+      }
+
+      Future<void> put(
+        DocumentReference<Map<String, dynamic>> doc,
+        Map<String, dynamic> data,
+      ) async {
+        await reserve(_sizeOf(data));
+        batch.set(doc, data, SetOptions(merge: true));
+      }
+
+      final deletedAt = DateTime.now().toIso8601String();
+      for (final id in local.deletedIds.toSet()) {
+        await put(deletedCol.doc(id), {'deletedAt': deletedAt});
+        for (final col in [booksCol, tasksCol, notesCol]) {
+          await reserve(0);
+          batch.delete(col.doc(id));
+        }
+      }
+      final tooLarge = <String>[];
+      for (final book in merged.books) {
+        if (!fitsInCloud(book)) {
+          tooLarge.add(book.title);
+          continue;
+        }
+        await put(booksCol.doc(book.id), book.toJson(includeLocalPath: false));
+      }
+      for (final task in merged.tasks) {
+        await put(tasksCol.doc(task.id), task.toJson());
+      }
+      for (final note in merged.notes) {
+        await put(notesCol.doc(note.id), note.toJson());
+      }
+      await put(stateDoc, {
+        'quranState': merged.quranState.toJson(),
+        'counterState': merged.counterState.toJson(),
+        'calculatorHistory': merged.calculatorHistory.take(40).toList(),
+        'updatedAt': deletedAt,
+      });
       await batch.commit();
-
-      final mergedSnapshot = LocalSnapshot(
-        books: mergedBooks.values.map((b) => b.copyWith(cloudSynced: true)).toList(),
-        quranState: mergedQuran,
-        counterState: mergedCounter,
-        tasks: mergedTasks.values.toList(),
-        notes: mergedNotes.values.toList(),
-        calculatorHistory: mergedCalcHistory,
-        deletedIds: const [],
-      );
 
       return SyncResult(
         status: SyncStatus.synced,
-        message: 'تمت المزامنة السحابية بنجاح.',
-        mergedSnapshot: mergedSnapshot,
+        message: tooLarge.isEmpty
+            ? 'تمت المزامنة السحابية بنجاح.'
+            : 'تمت المزامنة، عدا كتب أكبر من حد السحابة وهي محفوظة على هذا الجهاز فقط: ${tooLarge.join('، ')}',
+        mergedSnapshot: merged,
       );
     } catch (_) {
       return const SyncResult(

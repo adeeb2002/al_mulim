@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:provider/provider.dart';
 
+import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../models/reader_settings_model.dart';
 import '../../state/app_state.dart';
@@ -101,7 +102,9 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     final controller = TextEditingController(text: '$_currentPage');
     final target = await showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => ControllerScope(
+        controllers: [controller],
+        child: AlertDialog(
         title: const Text('الانتقال السريع إلى صفحة'),
         content: TextField(
           controller: controller,
@@ -128,8 +131,8 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
           ),
         ],
       ),
+      ),
     );
-    controller.dispose();
     if (target != null && _pdfController.isReady) {
       await _pdfController.goToPage(pageNumber: target);
     }
@@ -269,7 +272,10 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                 controller: _pdfController,
                 initialPageNumber: _currentPage,
                 params: PdfViewerParams(
-                  backgroundColor: mode.backgroundColor,
+                  // يُعكس مسبقاً في الوضع الليلي لأن مرشح العكس يشمل الخلفية
+                  backgroundColor: mode == ReaderThemeMode.night
+                      ? const Color(0xFFF1EDEA)
+                      : mode.backgroundColor,
                   margin: 8,
                   sizeDelegateProvider: const PdfViewerSizeDelegateProviderLegacy(
                     maxScale: 6.0,
@@ -468,7 +474,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                                     pageNumber: _currentPage - 1,
                                   )
                               : null,
-                          icon: const Icon(Icons.chevron_right_rounded),
+                          icon: const Icon(Icons.chevron_left_rounded),
                           color: barFg,
                           tooltip: 'الصفحة السابقة',
                         ),
@@ -503,7 +509,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                                         pageNumber: _currentPage + 1,
                                       )
                                   : null,
-                          icon: const Icon(Icons.chevron_left_rounded),
+                          icon: const Icon(Icons.chevron_right_rounded),
                           color: barFg,
                           tooltip: 'الصفحة التالية',
                         ),

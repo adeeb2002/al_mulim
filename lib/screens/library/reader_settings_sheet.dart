@@ -24,11 +24,9 @@ class ReaderSettingsSheet extends StatelessWidget {
     final muted = isDark ? const Color(0xFF9AA5A0) : AppConstants.mutedInkColor;
     final border = isDark ? const Color(0xFF343C44) : AppConstants.borderColor;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-      ),
+    return Material(
+      color: bg,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
       child: SafeArea(
         top: false,
         child: Padding(

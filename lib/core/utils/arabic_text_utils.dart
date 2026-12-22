@@ -74,6 +74,28 @@ abstract final class ArabicTextUtils {
     return pages.isEmpty ? [''] : pages;
   }
 
+  static final RegExp _whitespace = RegExp(r'\s+');
+
+  /// بداية كل صفحة محسوبة بعدد الأحرف غير الفراغية، فلا تتأثر بطريقة التقسيم
+  static List<int> pageStartOffsets(List<String> pages) {
+    final starts = <int>[];
+    var total = 0;
+    for (final page in pages) {
+      starts.add(total);
+      total += page.replaceAll(_whitespace, '').length;
+    }
+    return starts;
+  }
+
+  /// رقم الصفحة (من 1) التي يقع فيها الموضع
+  static int pageForOffset(List<int> starts, int offset) {
+    var page = 1;
+    for (var i = 1; i < starts.length && starts[i] <= offset; i++) {
+      page = i + 1;
+    }
+    return page;
+  }
+
   /// حساب عدد الكلمات في النص العربي
   static int wordCount(String text) {
     final trimmed = text.trim();

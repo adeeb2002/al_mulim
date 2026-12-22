@@ -23,6 +23,9 @@ class LocalStorageService {
   Directory? _appDir;
   Directory? _booksDir;
 
+  /// طابور الحفظ: كتابة واحدة في كل مرة على الملف المؤقت نفسه
+  Future<void> _writeQueue = Future.value();
+
   Future<void> init() async {
     _prefs ??= await SharedPreferences.getInstance();
     _appDir ??= await getApplicationDocumentsDirectory();
@@ -76,12 +79,18 @@ class LocalStorageService {
     }
   }
 
-  Future<void> saveSnapshot(LocalSnapshot snapshot) async {
-    await init();
-    final tmpFile = File('${_dataFile.path}.tmp');
+  Future<void> saveSnapshot(LocalSnapshot snapshot) {
+    // يُرمَّز المحتوى فوراً ليعكس الحالة وقت الاستدعاء
     final payload = jsonEncode(snapshot.toJson());
-    await tmpFile.writeAsString(payload, encoding: utf8, flush: true);
-    await tmpFile.rename(_dataFile.path);
+    final write = _writeQueue.then((_) async {
+      await init();
+      final tmpFile = File('${_dataFile.path}.tmp');
+      await tmpFile.writeAsString(payload, encoding: utf8, flush: true);
+      await tmpFile.rename(_dataFile.path);
+    });
+    // فشل كتابة واحدة لا يعطّل ما بعدها
+    _writeQueue = write.catchError((Object _) {});
+    return write;
   }
 
   Future<ReaderSettingsModel> loadReaderSettings() async {

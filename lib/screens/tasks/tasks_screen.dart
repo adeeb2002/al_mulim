@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../models/task_model.dart';
@@ -25,7 +26,9 @@ class TasksScreen extends StatelessWidget {
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
-          return Padding(
+          return ControllerScope(
+            controllers: [titleCtrl, detailsCtrl],
+            child: Padding(
             padding: EdgeInsets.fromLTRB(
               18,
               14,
@@ -186,6 +189,7 @@ class TasksScreen extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           );
         },
       ),
@@ -199,8 +203,6 @@ class TasksScreen extends StatelessWidget {
             startDate: startDate,
           );
     }
-    titleCtrl.dispose();
-    detailsCtrl.dispose();
   }
 
   Future<void> _confirmDeleteTask(

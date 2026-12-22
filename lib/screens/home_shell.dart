@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/constants/app_constants.dart';
@@ -101,7 +102,8 @@ class _HomeShellState extends State<HomeShell>
               const SizedBox(height: 10),
               Text(
                 switch (appState.syncStatus) {
-                  SyncStatus.synced => 'جميع بياناتك وتقدمك محفوظة محلياً ومتزامنة مع السحابة.',
+                  SyncStatus.synced => appState.syncMessage ??
+                      'جميع بياناتك وتقدمك محفوظة محلياً ومتزامنة مع السحابة.',
                   SyncStatus.syncing => 'جارٍ مزامنة بياناتك الآن...',
                   SyncStatus.pendingUpload => 'التعديلات محفوظة محلياً وستُرفع تلقائياً عند توفر الاتصال.',
                   SyncStatus.notSignedIn => 'سجّل الدخول عبر حساب جوجل لحفظ ومزامنة بياناتك على السحابة.',
@@ -200,7 +202,10 @@ class _HomeShellState extends State<HomeShell>
         }
         if (current != AppSection.library) {
           appState.setSection(AppSection.library);
+          return;
         }
+        // في واجهة المكتبة: الرجوع يخرج من التطبيق كالمعتاد
+        SystemNavigator.pop();
       },
       child: Stack(
         fit: StackFit.expand,

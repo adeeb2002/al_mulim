@@ -8,6 +8,26 @@ import '../../models/note_model.dart';
 import '../../state/app_state.dart';
 import '../../widgets/tashkeel_text_field.dart';
 
+/// حذف الملاحظة مع إتاحة التراجع
+void _deleteWithUndo(BuildContext context, AppState appState, NoteModel note) {
+  final messenger = ScaffoldMessenger.of(context);
+  appState.deleteNote(note.id);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: const Text('حُذفت الملاحظة.'),
+        duration: const Duration(seconds: 5),
+        persist: false,
+        action: SnackBarAction(
+          label: 'تراجع',
+          textColor: Colors.white,
+          onPressed: () => appState.restoreNote(note),
+        ),
+      ),
+    );
+}
+
 /// قسم الملاحظات بأسلوب Google Keep: تدوين سريع، تنظيم، تثبيت، ألوان هادئة، تعديل وبحث
 class NotesScreen extends StatefulWidget {
   const NotesScreen({super.key});
@@ -208,7 +228,7 @@ class _NotesScreenState extends State<NotesScreen> {
                 note: note,
                 onTap: () => _openNoteEditor(existing: note),
                 onTogglePin: () => appState.togglePinNote(note.id),
-                onDelete: () => appState.deleteNote(note.id),
+                onDelete: () => _deleteWithUndo(context, appState, note),
               ),
             ),
         ],
@@ -231,7 +251,7 @@ class _NotesScreenState extends State<NotesScreen> {
           note: note,
           onTap: () => _openNoteEditor(existing: note),
           onTogglePin: () => appState.togglePinNote(note.id),
-          onDelete: () => appState.deleteNote(note.id),
+          onDelete: () => _deleteWithUndo(context, appState, note),
         );
       },
     );
@@ -471,8 +491,12 @@ class _NoteEditorScreenState extends State<_NoteEditorScreen> {
               IconButton(
                 onPressed: () async {
                   _deleted = true;
-                  await context.read<AppState>().deleteNote(widget.existing!.id);
-                  if (context.mounted) Navigator.pop(context);
+                  _deleteWithUndo(
+                    context,
+                    context.read<AppState>(),
+                    widget.existing!,
+                  );
+                  Navigator.pop(context);
                 },
                 icon: const Icon(
                   Icons.delete_outline_rounded,

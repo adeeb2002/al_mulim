@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
+import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/arabic_text_utils.dart';
 import '../../models/book_model.dart';
@@ -82,7 +83,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => ControllerScope(
+          controllers: [titleController, authorController, categoryController],
+          child: AlertDialog(
           title: const Text('إضافة كتاب PDF'),
           content: SingleChildScrollView(
             child: Column(
@@ -122,6 +125,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ),
           ],
         ),
+        ),
       );
 
       if (confirmed == true && mounted) {
@@ -138,9 +142,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
           );
         }
       }
-      titleController.dispose();
-      authorController.dispose();
-      categoryController.dispose();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

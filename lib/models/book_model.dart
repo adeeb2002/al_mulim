@@ -24,6 +24,7 @@ class BookModel {
     this.isFavorite = false,
     this.isFinished = false,
     this.cloudSynced = false,
+    this.readOffset,
   });
 
   final String id;
@@ -47,6 +48,10 @@ class BookModel {
   final DateTime createdAt;
   final DateTime updatedAt;
   final bool cloudSynced;
+
+  /// موضع القراءة في الكتاب النصي (عدد الأحرف غير الفراغية قبله)، ليبقى
+  /// ثابتاً عند تغيير حجم الخط وإعادة تقسيم الصفحات
+  final int? readOffset;
 
   Color get coverColor => Color(coverColorValue);
 
@@ -73,6 +78,7 @@ class BookModel {
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? cloudSynced,
+    int? readOffset,
   }) {
     return BookModel(
       id: id ?? this.id,
@@ -91,6 +97,7 @@ class BookModel {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       cloudSynced: cloudSynced ?? this.cloudSynced,
+      readOffset: readOffset ?? this.readOffset,
     );
   }
 
@@ -106,6 +113,7 @@ class BookModel {
         'textContent': textContent,
         'coverColorValue': coverColorValue,
         'lastPage': lastPage,
+        'readOffset': readOffset,
         'totalPages': totalPages,
         'isFavorite': isFavorite,
         'isFinished': isFinished,
@@ -134,6 +142,7 @@ class BookModel {
       totalPages: ((json['totalPages'] as num?)?.toInt() ?? 1).clamp(1, 100000),
       isFavorite: (json['isFavorite'] as bool?) ?? false,
       isFinished: (json['isFinished'] as bool?) ?? false,
+      readOffset: (json['readOffset'] as num?)?.toInt(),
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
