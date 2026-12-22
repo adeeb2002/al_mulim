@@ -1,0 +1,567 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:provider/provider.dart';
+
+import '../../core/constants/app_constants.dart';
+import '../../core/utils/arabic_text_utils.dart';
+import '../../models/book_model.dart';
+import '../../state/app_state.dart';
+import '../../widgets/bookshelf_view.dart';
+import '../../widgets/tashkeel_text_field.dart';
+import 'pdf_reader_screen.dart';
+import 'text_book_editor_screen.dart';
+import 'text_book_reader_screen.dart';
+
+enum _LibraryFilter {
+  all('الكل'),
+  favorites('المفضلة'),
+  finished('المنتهى منها'),
+  textBooks('الكتب النصية');
+
+  const _LibraryFilter(this.label);
+  final String label;
+}
+
+/// شاشة المكتبة وتُستخدم نفسها لقسم «مصنفاتي (كُتبي)» ببيانات مستقلة تماماً
+class LibraryScreen extends StatefulWidget {
+  const LibraryScreen({
+    super.key,
+    required this.collection,
+  });
+
+  final BookCollection collection;
+
+  @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  _LibraryFilter _filter = _LibraryFilter.all;
+  String _searchQuery = '';
+  bool _searching = false;
+  final TextEditingController _searchController = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<BookModel> _applyFilter(List<BookModel> source) {
+    return source.where((b) {
+      final matchesFilter = switch (_filter) {
+        _LibraryFilter.all => true,
+        _LibraryFilter.favorites => b.isFavorite,
+        _LibraryFilter.finished => b.isFinished,
+        _LibraryFilter.textBooks => b.type == BookType.text,
+      };
+      if (!matchesFilter) return false;
+      if (_searchQuery.trim().isEmpty) return true;
+      return ArabicTextUtils.matchesSearch(b.title, _searchQuery) ||
+          ArabicTextUtils.matchesSearch(b.author, _searchQuery) ||
+          ArabicTextUtils.matchesSearch(b.category, _searchQuery);
+    }).toList();
+  }
+
+  Future<void> _importPdfBook() async {
+    try {
+      final picked = await FilePicker.pickFile(
+        dialogTitle: 'اختر ملف PDF',
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+      );
+      if (picked == null || picked.path == null || !mounted) return;
+
+      final defaultTitle = p.basenameWithoutExtension(picked.name);
+      final titleController = TextEditingController(text: defaultTitle);
+      final authorController = TextEditingController();
+      final categoryController = TextEditingController(
+        text: widget.collection == BookCollection.myBooks ? 'مصنفاتي' : 'عام',
+      );
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('إضافة كتاب PDF'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TashkeelTextField(
+                  controller: titleController,
+                  labelText: 'عنوان الكتاب',
+                  fontSize: 16,
+                  lineHeight: 1.65,
+                ),
+                const SizedBox(height: 10),
+                TashkeelTextField(
+                  controller: authorController,
+                  labelText: 'المؤلف (اختياري)',
+                  fontSize: 15,
+                  lineHeight: 1.6,
+                ),
+                const SizedBox(height: 10),
+                TashkeelTextField(
+                  controller: categoryController,
+                  labelText: 'التصنيف',
+                  fontSize: 15,
+                  lineHeight: 1.6,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('إضافة للرف'),
+            ),
+          ],
+        ),
+      );
+
+      if (confirmed == true && mounted) {
+        await context.read<AppState>().addPdfBook(
+              sourcePath: picked.path!,
+              title: titleController.text,
+              author: authorController.text,
+              category: categoryController.text,
+              collection: widget.collection,
+            );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('تمت إضافة كتاب PDF إلى الرف بنجاح.')),
+          );
+        }
+      }
+      titleController.dispose();
+      authorController.dispose();
+      categoryController.dispose();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذّر استيراد ملف PDF: $e')),
+        );
+      }
+    }
+  }
+
+  void _openAddTextBook() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => TextBookEditorScreen(collection: widget.collection),
+      ),
+    );
+  }
+
+  void _openAddSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.collection == BookCollection.myBooks
+                    ? 'إضافة إلى مصنفاتي (كُتبي)'
+                    : 'إضافة كتاب إلى المكتبة',
+                style: const TextStyle(
+                  fontFamily: AppConstants.fontFamily,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppConstants.primaryLight,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.picture_as_pdf_rounded,
+                    color: AppConstants.primaryColor,
+                  ),
+                ),
+                title: const Text('استيراد كتاب PDF'),
+                subtitle: const Text(
+                  'من ذاكرة الجهاز ويُحفظ محلياً للقراءة دون إنترنت',
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _importPdfBook();
+                },
+              ),
+              const Divider(height: 12),
+              ListTile(
+                leading: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFAF3E3),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.text_snippet_outlined,
+                    color: AppConstants.goldAccent,
+                  ),
+                ),
+                title: const Text('إضافة كتاب نصي يدوياً'),
+                subtitle: const Text(
+                  'لصق المحتوى النصي بالتشكيل الكامل وقراءته بتنسيق كتاب',
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openAddTextBook();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openBook(BookModel book) {
+    if (book.type == BookType.pdf) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => PdfReaderScreen(bookId: book.id),
+        ),
+      );
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => TextBookReaderScreen(bookId: book.id),
+        ),
+      );
+    }
+  }
+
+  void _showBookOptions(BookModel book) {
+    final appState = context.read<AppState>();
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Text(
+                  book.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: AppConstants.fontFamily,
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.menu_book_rounded),
+                title: const Text('فتح الكتاب'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openBook(book);
+                },
+              ),
+              ListTile(
+                leading: Icon(
+                  book.isFavorite
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
+                  color: book.isFavorite ? AppConstants.goldAccent : null,
+                ),
+                title: Text(
+                  book.isFavorite ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة',
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  appState.toggleBookFavorite(book.id);
+                },
+              ),
+              ListTile(
+                leading: Icon(
+                  book.isFinished
+                      ? Icons.check_circle_rounded
+                      : Icons.check_circle_outline_rounded,
+                  color: book.isFinished ? AppConstants.primaryColor : null,
+                ),
+                title: Text(
+                  book.isFinished
+                      ? 'إرجاع إلى قيد القراءة'
+                      : 'تعليم ككتاب منتهى منه',
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  appState.toggleBookFinished(book.id);
+                },
+              ),
+              if (book.type == BookType.text)
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('تعديل النص والبيانات'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => TextBookEditorScreen(
+                          collection: widget.collection,
+                          existingBook: book,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ListTile(
+                leading: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: AppConstants.dangerColor,
+                ),
+                title: const Text(
+                  'حذف الكتاب',
+                  style: TextStyle(color: AppConstants.dangerColor),
+                ),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (dCtx) => AlertDialog(
+                      title: const Text('حذف الكتاب'),
+                      content: Text('هل تريد حذف «${book.title}» من الرف؟'),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dCtx, false),
+                          child: const Text('إلغاء'),
+                        ),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppConstants.dangerColor,
+                          ),
+                          onPressed: () => Navigator.pop(dCtx, true),
+                          child: const Text('حذف'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (ok == true) {
+                    await appState.deleteBook(book.id);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = context.watch<AppState>();
+    final allInCollection = appState.booksIn(widget.collection);
+    final filteredBooks = _applyFilter(allInCollection);
+    final isMyBooks = widget.collection == BookCollection.myBooks;
+
+    final favCount = allInCollection.where((b) => b.isFavorite).length;
+    final finCount = allInCollection.where((b) => b.isFinished).length;
+    final textCount =
+        allInCollection.where((b) => b.type == BookType.text).length;
+
+    return Scaffold(
+      body: Column(
+        children: [
+          // شريط البحث والفلاتر (الكل / المفضلة / المنتهى منها / الكتب النصية)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+            child: Row(
+              children: [
+                if (_searching)
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      autofocus: true,
+                      onChanged: (v) => setState(() => _searchQuery = v),
+                      decoration: InputDecoration(
+                        hintText: 'ابحث عن كتاب أو مؤلف...',
+                        isDense: true,
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        suffixIcon: IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {
+                              _searchQuery = '';
+                              _searching = false;
+                            });
+                          },
+                        ),
+                      ),
+                    ),
+                  )
+                else ...[
+                  Expanded(
+                    child: Text(
+                      isMyBooks
+                          ? 'مصنفاتي ومختصراتي (${allInCollection.length})'
+                          : 'رفوف المكتبة (${allInCollection.length})',
+                      style: const TextStyle(
+                        fontFamily: AppConstants.fontFamily,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() => _searching = true),
+                    icon: const Icon(Icons.search_rounded),
+                    tooltip: 'بحث',
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  TextButton.icon(
+                    onPressed: _openAddTextBook,
+                    icon: const Icon(Icons.post_add_rounded, size: 19),
+                    label: const Text('كتاب نصي'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+
+          // تبويبات التصنيف والحالة (مخصصة للمفضلة والمنتهى من قراءتها)
+          SizedBox(
+            height: 46,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              children: [
+                for (final f in _LibraryFilter.values) ...[
+                  ChoiceChip(
+                    selected: _filter == f,
+                    label: Text(
+                      switch (f) {
+                        _LibraryFilter.all =>
+                          '${f.label} (${allInCollection.length})',
+                        _LibraryFilter.favorites => '${f.label} ($favCount)',
+                        _LibraryFilter.finished => '${f.label} ($finCount)',
+                        _LibraryFilter.textBooks => '${f.label} ($textCount)',
+                      },
+                    ),
+                    onSelected: (_) => setState(() => _filter = f),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+
+          const Divider(height: 1),
+
+          // رفوف الكتب الواقعية المستوحاة من Moon+ Reader
+          Expanded(
+            child: filteredBooks.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 72,
+                            height: 72,
+                            decoration: BoxDecoration(
+                              color: AppConstants.primaryLight,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Icon(
+                              isMyBooks
+                                  ? Icons.auto_stories_outlined
+                                  : Icons.local_library_outlined,
+                              size: 36,
+                              color: AppConstants.primaryColor,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            _filter == _LibraryFilter.all
+                                ? (isMyBooks
+                                    ? 'لا توجد مصنفات بعد'
+                                    : 'مكتبتك فارغة حالياً')
+                                : 'لا توجد كتب في «${_filter.label}»',
+                            style: const TextStyle(
+                              fontFamily: AppConstants.fontFamily,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            isMyBooks
+                                ? 'أضف الكتب التي ألّفتها أو اختصرتها أو علّقت عليها كملف PDF أو كتاب نصي.'
+                                : 'استورد كتب PDF أو أضف كتاباً نصياً عبر لصق محتواه لتظهر على الرفوف.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontFamily: AppConstants.fontFamily,
+                              fontSize: 13.5,
+                              color: AppConstants.mutedInkColor,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: _importPdfBook,
+                                icon: const Icon(Icons.picture_as_pdf_rounded,
+                                    size: 19),
+                                label: const Text('استيراد PDF'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _openAddTextBook,
+                                icon: const Icon(Icons.text_snippet_outlined,
+                                    size: 19),
+                                label: const Text('إضافة كتاب نصي'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : BookshelfView(
+                    books: filteredBooks,
+                    onOpenBook: _openBook,
+                    onBookOptions: _showBookOptions,
+                    onToggleFavorite: (book) =>
+                        appState.toggleBookFavorite(book.id),
+                  ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openAddSheet,
+        icon: const Icon(Icons.add_rounded),
+        label: Text(isMyBooks ? 'إضافة مصنَّف' : 'إضافة كتاب'),
+      ),
+    );
+  }
+}

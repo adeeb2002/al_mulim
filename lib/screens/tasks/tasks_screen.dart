@@ -1,0 +1,438 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/constants/app_constants.dart';
+import '../../core/utils/date_formatter.dart';
+import '../../models/task_model.dart';
+import '../../state/app_state.dart';
+import '../../widgets/tashkeel_text_field.dart';
+
+/// قسم مهام طالب العلم:
+/// - إضافة مهمة جديدة مع تحديد مستوى الأولوية وتاريخ بداية المهمة
+/// - عداد الأيام المنقضية منذ تاريخ البداية بشكل مستمر
+/// - عدم وجود خانة للمهام المنتهية: عند الإنهاء تُحذف المهمة وتظهر رسالة تلخّص كم يوماً استمرت قائمة
+class TasksScreen extends StatelessWidget {
+  const TasksScreen({super.key});
+
+  Future<void> _showAddTaskSheet(BuildContext context) async {
+    final titleCtrl = TextEditingController();
+    final detailsCtrl = TextEditingController();
+    TaskPriority priority = TaskPriority.high;
+    DateTime startDate = DateTime.now();
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              14,
+              18,
+              MediaQuery.viewInsetsOf(ctx).bottom + 20,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'إضافة مهمة علمية جديدة',
+                    style: TextStyle(
+                      fontFamily: AppConstants.fontFamily,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TashkeelTextField(
+                    controller: titleCtrl,
+                    labelText: 'عنوان المهمة',
+                    hintText: 'مثال: إنهاء شرح كتاب الطهارة',
+                    fontSize: 16,
+                    lineHeight: 1.65,
+                    autofocus: true,
+                  ),
+                  const SizedBox(height: 10),
+                  TashkeelTextField(
+                    controller: detailsCtrl,
+                    labelText: 'تفاصيل إضافية (اختياري)',
+                    minLines: 2,
+                    maxLines: 4,
+                    fontSize: 15,
+                    lineHeight: 1.75,
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'مستوى الأولوية',
+                    style: TextStyle(
+                      fontFamily: AppConstants.fontFamily,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppConstants.mutedInkColor,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      for (final p in TaskPriority.values) ...[
+                        Expanded(
+                          child: InkWell(
+                            onTap: () => setSheetState(() => priority = p),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                color: priority == p
+                                    ? p.backgroundColor
+                                    : AppConstants.surfaceSubtle,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: priority == p
+                                      ? p.color
+                                      : AppConstants.borderColor,
+                                  width: priority == p ? 1.5 : 1,
+                                ),
+                              ),
+                              child: Text(
+                                p.label,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: AppConstants.fontFamily,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: priority == p
+                                      ? p.color
+                                      : AppConstants.inkColor,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (p != TaskPriority.low) const SizedBox(width: 8),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: startDate,
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null) {
+                        setSheetState(() => startDate = picked);
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppConstants.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppConstants.borderColor),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.event_outlined,
+                            size: 20,
+                            color: AppConstants.primaryColor,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'تاريخ بداية المهمة',
+                                  style: TextStyle(
+                                    fontFamily: AppConstants.fontFamily,
+                                    fontSize: 11.5,
+                                    color: AppConstants.mutedInkColor,
+                                  ),
+                                ),
+                                Text(
+                                  '${DateFormatter.formatHijri(startDate, includeWeekday: false)}  |  ${DateFormatter.formatGregorian(startDate)}',
+                                  style: const TextStyle(
+                                    fontFamily: AppConstants.fontFamily,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Icon(Icons.edit_calendar_outlined, size: 18),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      if (titleCtrl.text.trim().isEmpty) return;
+                      Navigator.pop(ctx, true);
+                    },
+                    icon: const Icon(Icons.add_task_rounded),
+                    label: const Text('إضافة المهمة'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    if (saved == true && context.mounted) {
+      await context.read<AppState>().addTask(
+            title: titleCtrl.text,
+            details: detailsCtrl.text,
+            priority: priority,
+            startDate: startDate,
+          );
+    }
+    titleCtrl.dispose();
+    detailsCtrl.dispose();
+  }
+
+  Future<void> _confirmDeleteTask(
+    BuildContext context,
+    AppState appState,
+    TaskModel task,
+  ) async {
+    final days = DateFormatter.daysSince(task.startDate);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إنهاء وحذف المهمة'),
+        content: Text(
+          'هل أتممت المهمة «${task.title}» وتريد حذفها؟\n\nالمدة التي استمرت فيها قائمة حتى الآن: ${DateFormatter.formatDaysCount(days)}.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppConstants.primaryColor,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.delete_outline_rounded, size: 18),
+            label: const Text('إنهاء وحذف'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      final summary = await appState.finishAndDeleteTask(task.id);
+      if (context.mounted && summary.isNotEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(
+                  Icons.verified_outlined,
+                  color: AppConstants.primaryColor,
+                ),
+                SizedBox(width: 8),
+                Text('ملخص المهمة'),
+              ],
+            ),
+            content: Text(summary),
+            actions: [
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('تم'),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = context.watch<AppState>();
+    final tasks = appState.tasks;
+
+    return Scaffold(
+      body: tasks.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 68,
+                      height: 68,
+                      decoration: BoxDecoration(
+                        color: AppConstants.primaryLight,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Icon(
+                        Icons.task_alt_rounded,
+                        size: 34,
+                        color: AppConstants.primaryColor,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'لا توجد مهام قائمة حالياً',
+                      style: TextStyle(
+                        fontFamily: AppConstants.fontFamily,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'أضف مهمتك العلمية وحدد أولويتها وتاريخ بدايتها، وسيحسب التطبيق الأيام المنقضية حتى تحذفها عند الإنجاز.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppConstants.fontFamily,
+                        fontSize: 13.5,
+                        color: AppConstants.mutedInkColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
+              itemCount: tasks.length,
+              itemBuilder: (context, index) {
+                final task = tasks[index];
+                final days = DateFormatter.daysSince(task.startDate);
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: task.priority.backgroundColor,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: task.priority.color
+                                      .withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Text(
+                                task.priority.label,
+                                style: TextStyle(
+                                  fontFamily: AppConstants.fontFamily,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: task.priority.color,
+                                  height: 1.35,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                task.title,
+                                style: const TextStyle(
+                                  fontFamily: AppConstants.fontFamily,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () =>
+                                  _confirmDeleteTask(context, appState, task),
+                              icon: const Icon(Icons.delete_outline_rounded),
+                              color: AppConstants.dangerColor,
+                              tooltip: 'إنهاء وحذف المهمة',
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        ),
+                        if (task.details.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            task.details,
+                            style: const TextStyle(
+                              fontFamily: AppConstants.fontFamily,
+                              fontSize: 13.8,
+                              color: AppConstants.mutedInkColor,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppConstants.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.timer_outlined,
+                                size: 17,
+                                color: AppConstants.primaryColor,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'مضى عليها: ${DateFormatter.formatDaysCount(days)}',
+                                style: const TextStyle(
+                                  fontFamily: AppConstants.fontFamily,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppConstants.primaryDark,
+                                ),
+                              ),
+                              const Spacer(),
+                              Text(
+                                'منذ ${DateFormatter.formatGregorian(task.startDate)}',
+                                style: const TextStyle(
+                                  fontFamily: AppConstants.fontFamily,
+                                  fontSize: 11.5,
+                                  color: AppConstants.mutedInkColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _showAddTaskSheet(context),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('مهمة جديدة'),
+      ),
+    );
+  }
+}
