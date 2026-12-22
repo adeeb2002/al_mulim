@@ -17,6 +17,9 @@ class LocalStorageService {
   static const String _keyHasPendingSync = 'has_pending_sync';
   static const String _keyLastSyncedAt = 'last_synced_at';
   static const String _keyReaderSettings = 'reader_settings_json';
+  static const String _keyPdfAutoUpload = 'pdf_auto_upload';
+  static const String _keyPdfWifiOnly = 'pdf_wifi_only';
+  static const String _keyPdfDeletes = 'pdf_pending_deletes';
   static const String _keyDataFile = 'al_mulim_data_v1.json';
 
   SharedPreferences? _prefs;
@@ -49,6 +52,32 @@ class LocalStorageService {
       await source.copy(destPath);
     }
     return destPath;
+  }
+
+  /// مكان حفظ ملف PDF المنزّل من السحابة
+  Future<File> pdfFileFor(String bookId) async {
+    await init();
+    return File(p.join(_booksDir!.path, '$bookId.pdf'));
+  }
+
+  bool get pdfAutoUpload => _prefs?.getBool(_keyPdfAutoUpload) ?? true;
+  bool get pdfWifiOnly => _prefs?.getBool(_keyPdfWifiOnly) ?? true;
+
+  Future<void> savePdfSyncOptions({
+    required bool autoUpload,
+    required bool wifiOnly,
+  }) async {
+    await init();
+    await _prefs?.setBool(_keyPdfAutoUpload, autoUpload);
+    await _prefs?.setBool(_keyPdfWifiOnly, wifiOnly);
+  }
+
+  List<String> get pendingPdfDeletes =>
+      [...?_prefs?.getStringList(_keyPdfDeletes)];
+
+  Future<void> setPendingPdfDeletes(List<String> paths) async {
+    await init();
+    await _prefs?.setStringList(_keyPdfDeletes, paths);
   }
 
   /// حذف ملف PDF محلي عند حذف الكتاب

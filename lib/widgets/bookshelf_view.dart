@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/constants/app_constants.dart';
 import '../models/book_model.dart';
+import 'pdf_cloud_widgets.dart';
 
 /// عرض الكتب على هيئة رفوف مكتبة حقيقية مستوحاة من تطبيق (Moon+ Reader)
 class BookshelfView extends StatelessWidget {
@@ -308,6 +309,13 @@ class _BookCoverCard extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
+
+              // حالة الملف في السحابة
+              Positioned(
+                left: 4,
+                bottom: 21,
+                child: PdfCloudBadge(book: book),
               ),
 
               // شريط الحالة أسفل الغلاف (مكتمل أو نسبة التقدم)

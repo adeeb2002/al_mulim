@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -16,14 +17,25 @@ import '../models/reader_settings_model.dart';
 import '../models/task_model.dart';
 import '../services/cloud_sync_service.dart';
 import '../services/local_storage_service.dart';
+import '../services/pdf_cloud_store.dart';
+
+part 'pdf_sync.dart';
 
 /// مدير الحالة المركزي للتطبيق مع حفظ محلي فوري ومزامنة سحابية تلقائية
-class AppState extends ChangeNotifier {
+class AppState extends ChangeNotifier with PdfSync {
   AppState({
     LocalStorageService? localStorage,
     CloudSyncService? cloudSync,
+    PdfCloudStore? pdfStore,
+    Future<List<ConnectivityResult>> Function()? connectivityCheck,
   })  : _localStorage = localStorage ?? LocalStorageService(),
-        _cloudSync = cloudSync ?? CloudSyncService();
+        _cloudSync = cloudSync ?? CloudSyncService(),
+        _pdfStore = pdfStore ?? PdfCloudStore(),
+        _connectivityCheck =
+            connectivityCheck ?? (() => Connectivity().checkConnectivity());
+
+  final PdfCloudStore _pdfStore;
+  final Future<List<ConnectivityResult>> Function() _connectivityCheck;
 
   final LocalStorageService _localStorage;
   final CloudSyncService _cloudSync;
@@ -129,6 +141,8 @@ class AppState extends ChangeNotifier {
     _deletedIds = List<String>.from(snapshot.deletedIds);
     _readerSettings = await _localStorage.loadReaderSettings();
     _lastSyncedAt = _localStorage.lastSyncedAt;
+    _autoUpload = _localStorage.pdfAutoUpload;
+    _wifiOnly = _localStorage.pdfWifiOnly;
 
     // تهيئة Firebase بأمان مع بقاء التطبيق يعمل بالكامل دون اتصال
     final hasFirebase = await _cloudSync.initialize();
@@ -154,6 +168,10 @@ class AppState extends ChangeNotifier {
           _user != null &&
           _localStorage.hasPendingSync) {
         unawaited(syncNow());
+      }
+      if (online) {
+        _errors.clear();
+        unawaited(_runPdfSync());
       }
     });
 
@@ -272,6 +290,7 @@ class AppState extends ChangeNotifier {
       for (final book in removedElsewhere) {
         await _localStorage.deletePdfFile(book.pdfPath);
       }
+      unawaited(_runPdfSync());
     }
     notifyListeners();
   }
@@ -478,6 +497,9 @@ class AppState extends ChangeNotifier {
     await _persistAndScheduleSync();
     if (removed.type == BookType.pdf) {
       await _localStorage.deletePdfFile(removed.pdfPath);
+      final path = removed.cloudPath ??
+          (_user == null ? null : PdfCloudStore.pathFor(_user!.uid, id));
+      if (path != null) unawaited(_queueCloudDelete(path));
     }
   }
 

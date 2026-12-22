@@ -25,6 +25,8 @@ class BookModel {
     this.isFinished = false,
     this.cloudSynced = false,
     this.readOffset,
+    this.cloudPath,
+    this.fileSize,
   });
 
   final String id;
@@ -53,6 +55,12 @@ class BookModel {
   /// ثابتاً عند تغيير حجم الخط وإعادة تقسيم الصفحات
   final int? readOffset;
 
+  /// مسار ملف PDF في التخزين السحابي (بعد رفعه)
+  final String? cloudPath;
+
+  /// حجم ملف PDF بالبايت
+  final int? fileSize;
+
   Color get coverColor => Color(coverColorValue);
 
   double get progress {
@@ -79,6 +87,9 @@ class BookModel {
     DateTime? updatedAt,
     bool? cloudSynced,
     int? readOffset,
+    String? cloudPath,
+    int? fileSize,
+    bool clearPdfPath = false,
   }) {
     return BookModel(
       id: id ?? this.id,
@@ -87,7 +98,7 @@ class BookModel {
       category: category ?? this.category,
       type: type ?? this.type,
       collection: collection ?? this.collection,
-      pdfPath: pdfPath ?? this.pdfPath,
+      pdfPath: clearPdfPath ? null : pdfPath ?? this.pdfPath,
       textContent: textContent ?? this.textContent,
       coverColorValue: coverColorValue ?? this.coverColorValue,
       lastPage: lastPage ?? this.lastPage,
@@ -98,6 +109,8 @@ class BookModel {
       updatedAt: updatedAt ?? this.updatedAt,
       cloudSynced: cloudSynced ?? this.cloudSynced,
       readOffset: readOffset ?? this.readOffset,
+      cloudPath: cloudPath ?? this.cloudPath,
+      fileSize: fileSize ?? this.fileSize,
     );
   }
 
@@ -114,6 +127,8 @@ class BookModel {
         'coverColorValue': coverColorValue,
         'lastPage': lastPage,
         'readOffset': readOffset,
+        'cloudPath': cloudPath,
+        'fileSize': fileSize,
         'totalPages': totalPages,
         'isFavorite': isFavorite,
         'isFinished': isFinished,
@@ -143,6 +158,8 @@ class BookModel {
       isFavorite: (json['isFavorite'] as bool?) ?? false,
       isFinished: (json['isFinished'] as bool?) ?? false,
       readOffset: (json['readOffset'] as num?)?.toInt(),
+      cloudPath: json['cloudPath'] as String?,
+      fileSize: (json['fileSize'] as num?)?.toInt(),
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??

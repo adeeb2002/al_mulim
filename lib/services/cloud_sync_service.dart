@@ -186,9 +186,15 @@ class CloudSyncService {
     for (final data in remoteBooks) {
       final existing = books[data['id']];
       final remote = BookModel.fromJson(data, localPdfPath: existing?.pdfPath);
-      if (existing == null || remote.updatedAt.isAfter(existing.updatedAt)) {
-        books[remote.id] = remote;
-      }
+      final winner =
+          existing == null || remote.updatedAt.isAfter(existing.updatedAt)
+              ? remote
+              : existing;
+      // رابط الملف المرفوع لا يضيع أياً كانت النسخة الأحدث
+      books[remote.id] = winner.copyWith(
+        cloudPath: remote.cloudPath ?? existing?.cloudPath,
+        fileSize: remote.fileSize ?? existing?.fileSize,
+      );
     }
 
     final tasks = {for (final t in local.tasks) t.id: t};

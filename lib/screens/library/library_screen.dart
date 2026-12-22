@@ -9,6 +9,7 @@ import '../../core/utils/arabic_text_utils.dart';
 import '../../models/book_model.dart';
 import '../../state/app_state.dart';
 import '../../widgets/bookshelf_view.dart';
+import '../../widgets/pdf_cloud_widgets.dart';
 import '../../widgets/tashkeel_text_field.dart';
 import 'pdf_reader_screen.dart';
 import 'text_book_editor_screen.dart';
@@ -252,8 +253,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final appState = context.read<AppState>();
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -312,6 +314,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   appState.toggleBookFinished(book.id);
                 },
               ),
+              if (book.type == BookType.pdf) ..._cloudOptions(ctx, book),
               if (book.type == BookType.text)
                 ListTile(
                   leading: const Icon(Icons.edit_outlined),
@@ -343,7 +346,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     context: context,
                     builder: (dCtx) => AlertDialog(
                       title: const Text('حذف الكتاب'),
-                      content: Text('هل تريد حذف «${book.title}» من الرف؟'),
+                      content: Text(
+                        book.cloudPath == null
+                            ? 'هل تريد حذف «${book.title}» من الرف؟'
+                            : 'سيُحذف «${book.title}» من السحابة ومن كل أجهزتك. هل تريد المتابعة؟',
+                      ),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(dCtx, false),
@@ -369,6 +376,61 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ),
       ),
     );
+  }
+
+  /// خيارات ملف PDF في السحابة حسب حالته
+  List<Widget> _cloudOptions(BuildContext sheet, BookModel book) {
+    final appState = context.read<AppState>();
+    final error = appState.transferError(book.id);
+    Widget tile(IconData icon, String title, String? subtitle, VoidCallback run) =>
+        ListTile(
+          leading: Icon(icon, color: AppConstants.primaryColor),
+          title: Text(title),
+          subtitle: subtitle == null ? null : Text(subtitle),
+          onTap: () {
+            Navigator.pop(sheet);
+            run();
+          },
+        );
+
+    return switch (appState.pdfState(book)) {
+      PdfFileState.notUploaded => [
+          tile(
+            Icons.cloud_upload_outlined,
+            error == null ? 'رفع إلى السحابة الآن' : 'إعادة محاولة الرفع',
+            error,
+            () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final ok = await appState.uploadPdf(book.id);
+              final failure = appState.transferError(book.id);
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    failure ?? (ok ? 'تم رفع الكتاب إلى السحابة.' : 'تعذّر الرفع.'),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      PdfFileState.cloudOnly => [
+          tile(
+            Icons.cloud_download_outlined,
+            'تنزيل إلى هذا الجهاز',
+            book.fileSize == null ? null : formatFileSize(book.fileSize!),
+            () => appState.downloadPdf(book.id),
+          ),
+        ],
+      PdfFileState.synced => [
+          tile(
+            Icons.phonelink_erase_rounded,
+            'إزالة النسخة من هذا الجهاز',
+            'يبقى الكتاب في السحابة ويمكن تنزيله لاحقاً',
+            () => appState.removeLocalPdf(book.id),
+          ),
+        ],
+      _ => const [],
+    };
   }
 
   @override
@@ -474,6 +536,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
 
           const Divider(height: 1),
+          const PdfTransferBanner(),
 
           // رفوف الكتب الواقعية المستوحاة من Moon+ Reader
           Expanded(

@@ -11,6 +11,7 @@ import '../../core/constants/app_constants.dart';
 import '../../models/reader_settings_model.dart';
 import '../../services/screen_service.dart';
 import '../../state/app_state.dart';
+import '../../widgets/pdf_cloud_widgets.dart';
 import 'reader_settings_sheet.dart';
 
 /// قارئ ملفات PDF المتكامل (مستوحى من Moon+ Reader):
@@ -215,17 +216,11 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
               icon: const Icon(Icons.arrow_back_rounded),
               onPressed: _handleBackToLibrary,
             ),
-            title: const Text('تعذّر فتح الكتاب'),
+            title: Text(book?.title ?? 'تعذّر فتح الكتاب'),
           ),
-          body: const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'لم يُعثر على ملف PDF المحلي لهذا الكتاب. قد يكون قد حُذف من الجهاز.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
+          body: book == null
+              ? const Center(child: Text('لم يعد هذا الكتاب موجوداً.'))
+              : PdfDownloadView(book: book),
         ),
       );
     }

@@ -84,8 +84,9 @@ class _HomeShellState extends State<HomeShell>
     final user = appState.user;
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -117,6 +118,34 @@ class _HomeShellState extends State<HomeShell>
                   color: AppConstants.mutedInkColor,
                 ),
               ),
+              if (user != null) ...[
+                const SizedBox(height: 8),
+                ListenableBuilder(
+                  listenable: appState,
+                  builder: (context, _) => Column(
+                    children: [
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('رفع ملفات PDF تلقائياً'),
+                        value: appState.pdfAutoUpload,
+                        activeTrackColor: AppConstants.primaryColor,
+                        onChanged: (v) =>
+                            appState.setPdfSyncOptions(autoUpload: v),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('الرفع عبر الواي فاي فقط'),
+                        subtitle: const Text('لتوفير بيانات الهاتف'),
+                        value: appState.pdfWifiOnly,
+                        activeTrackColor: AppConstants.primaryColor,
+                        onChanged: appState.pdfAutoUpload
+                            ? (v) => appState.setPdfSyncOptions(wifiOnly: v)
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               if (user == null)
                 ElevatedButton.icon(
