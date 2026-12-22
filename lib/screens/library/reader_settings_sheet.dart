@@ -145,7 +145,9 @@ class ReaderSettingsSheet extends StatelessWidget {
                     ),
                     const Spacer(),
                     Text(
-                      '${(settings.brightness * 100).round()}%',
+                      settings.useSystemBrightness
+                          ? 'سطوع الجهاز'
+                          : '${(settings.brightness * 100).round()}%',
                       style: TextStyle(
                         fontFamily: AppConstants.fontFamily,
                         fontSize: 13,
@@ -156,11 +158,45 @@ class ReaderSettingsSheet extends StatelessWidget {
                 ),
                 Slider(
                   value: settings.brightness,
-                  min: 0.2,
+                  min: 0.05,
                   max: 1.0,
                   activeColor: AppConstants.primaryColor,
+                  onChanged: (v) => onChanged(
+                    settings.copyWith(
+                      brightness: v,
+                      useSystemBrightness: false,
+                    ),
+                  ),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: settings.useSystemBrightness,
+                  activeTrackColor: AppConstants.primaryColor,
+                  title: Text(
+                    'استخدام سطوع الجهاز',
+                    style: TextStyle(
+                      fontFamily: AppConstants.fontFamily,
+                      fontSize: 14.5,
+                      color: fg,
+                    ),
+                  ),
                   onChanged: (v) =>
-                      onChanged(settings.copyWith(brightness: v)),
+                      onChanged(settings.copyWith(useSystemBrightness: v)),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: settings.keepScreenAwake,
+                  activeTrackColor: AppConstants.primaryColor,
+                  title: Text(
+                    'إبقاء الشاشة مضاءة أثناء القراءة',
+                    style: TextStyle(
+                      fontFamily: AppConstants.fontFamily,
+                      fontSize: 14.5,
+                      color: fg,
+                    ),
+                  ),
+                  onChanged: (v) =>
+                      onChanged(settings.copyWith(keepScreenAwake: v)),
                 ),
 
                 if (isTextBook) ...[
@@ -277,7 +313,7 @@ class ReaderSettingsSheet extends StatelessWidget {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   value: settings.horizontalScroll,
-                  activeThumbColor: AppConstants.primaryColor,
+                  activeTrackColor: AppConstants.primaryColor,
                   title: Text(
                     isTextBook ? 'تقليب الصفحات أفقياً' : 'تمرير الصفحات أفقياً',
                     style: TextStyle(

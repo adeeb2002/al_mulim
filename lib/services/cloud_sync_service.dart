@@ -216,6 +216,7 @@ class CloudSyncService {
     var quran = local.quranState;
     var counter = local.counterState;
     var history = local.calculatorHistory;
+    var historyAt = local.calculatorUpdatedAt;
     if (remoteState != null) {
       final rawQuran = remoteState['quranState'];
       if (rawQuran is Map<String, dynamic>) {
@@ -228,8 +229,16 @@ class CloudSyncService {
         if (remote.updatedAt.isAfter(counter.updatedAt)) counter = remote;
       }
       final rawHistory = remoteState['calculatorHistory'];
-      if (rawHistory is List<dynamic> && history.isEmpty) {
+      final remoteAt = DateTime.tryParse(
+        remoteState['calculatorUpdatedAt'] as String? ?? '',
+      );
+      // بيانات قديمة بلا تاريخ: نأخذ السحابي فقط إن لم يُعدَّل المحلي قط
+      final remoteWins = historyAt == null
+          ? remoteAt != null || history.isEmpty
+          : remoteAt != null && remoteAt.isAfter(historyAt);
+      if (rawHistory is List<dynamic> && remoteWins) {
         history = rawHistory.whereType<String>().toList();
+        historyAt = remoteAt;
       }
     }
 
@@ -240,6 +249,7 @@ class CloudSyncService {
       tasks: tasks.values.toList(),
       notes: notes.values.toList(),
       calculatorHistory: history,
+      calculatorUpdatedAt: historyAt,
       deletedIds: const [],
     );
   }
@@ -336,6 +346,9 @@ class CloudSyncService {
         'quranState': merged.quranState.toJson(),
         'counterState': merged.counterState.toJson(),
         'calculatorHistory': merged.calculatorHistory.take(40).toList(),
+        if (merged.calculatorUpdatedAt != null)
+          'calculatorUpdatedAt':
+              merged.calculatorUpdatedAt!.toIso8601String(),
         'updatedAt': deletedAt,
       });
       await batch.commit();

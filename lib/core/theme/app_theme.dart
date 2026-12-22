@@ -233,6 +233,9 @@ abstract final class AppTheme {
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
+      sliderTheme: SliderThemeData(
+        inactiveTrackColor: AppConstants.mutedInkColor.withValues(alpha: 0.3),
+      ),
       drawerTheme: const DrawerThemeData(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,

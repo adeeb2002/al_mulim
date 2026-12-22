@@ -87,6 +87,7 @@ class AppState extends ChangeNotifier {
 
   // سجل الآلة الحاسبة
   List<String> _calculatorHistory = [];
+  DateTime? _calculatorUpdatedAt;
   List<String> get calculatorHistory => List.unmodifiable(_calculatorHistory);
 
   // المعرفات المحذوفة بانتظار المزامنة
@@ -124,6 +125,7 @@ class AppState extends ChangeNotifier {
     _tasks = snapshot.tasks;
     _notes = snapshot.notes;
     _calculatorHistory = snapshot.calculatorHistory;
+    _calculatorUpdatedAt = snapshot.calculatorUpdatedAt;
     _deletedIds = List<String>.from(snapshot.deletedIds);
     _readerSettings = await _localStorage.loadReaderSettings();
     _lastSyncedAt = _localStorage.lastSyncedAt;
@@ -181,6 +183,7 @@ class AppState extends ChangeNotifier {
         tasks: _tasks,
         notes: _notes,
         calculatorHistory: _calculatorHistory,
+        calculatorUpdatedAt: _calculatorUpdatedAt,
         deletedIds: _deletedIds,
       );
 
@@ -258,6 +261,7 @@ class AppState extends ChangeNotifier {
       _tasks = [...merged.tasks];
       _notes = [...merged.notes];
       _calculatorHistory = [...merged.calculatorHistory];
+      _calculatorUpdatedAt = merged.calculatorUpdatedAt;
       _deletedIds = [];
       _lastSyncedAt = DateTime.now();
       await _localStorage.saveSnapshot(_buildSnapshot());
@@ -862,11 +866,13 @@ class AppState extends ChangeNotifier {
 
   Future<void> addCalculatorHistory(String entry) async {
     _calculatorHistory = [entry, ..._calculatorHistory].take(40).toList();
+    _calculatorUpdatedAt = DateTime.now();
     await _persistAndScheduleSync();
   }
 
   Future<void> clearCalculatorHistory() async {
     _calculatorHistory = [];
+    _calculatorUpdatedAt = DateTime.now();
     await _persistAndScheduleSync();
   }
 }

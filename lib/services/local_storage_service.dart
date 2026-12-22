@@ -139,6 +139,7 @@ class LocalSnapshot {
     required this.notes,
     required this.calculatorHistory,
     required this.deletedIds,
+    this.calculatorUpdatedAt,
   });
 
   final List<BookModel> books;
@@ -147,6 +148,9 @@ class LocalSnapshot {
   final List<TaskModel> tasks;
   final List<NoteModel> notes;
   final List<String> calculatorHistory;
+
+  /// آخر تعديل على سجل الحاسبة، ليغلب المسحُ الأحدثُ السجلَّ الأقدم في السحابة
+  final DateTime? calculatorUpdatedAt;
 
   /// تتبع المعرفات المحذوفة محلياً لحذفها من السحابة أيضاً عند المزامنة
   final List<String> deletedIds;
@@ -173,6 +177,7 @@ class LocalSnapshot {
         'tasks': tasks.map((t) => t.toJson()).toList(),
         'notes': notes.map((n) => n.toJson()).toList(),
         'calculatorHistory': calculatorHistory,
+        'calculatorUpdatedAt': calculatorUpdatedAt?.toIso8601String(),
         'deletedIds': deletedIds,
       };
 
@@ -208,6 +213,8 @@ class LocalSnapshot {
           .map(NoteModel.fromJson)
           .toList(),
       calculatorHistory: rawHistory.whereType<String>().toList(),
+      calculatorUpdatedAt:
+          DateTime.tryParse(json['calculatorUpdatedAt'] as String? ?? ''),
       deletedIds: rawDeleted.whereType<String>().toList(),
     );
   }

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/arabic_text_utils.dart';
+import '../../services/screen_service.dart';
 import '../../state/app_state.dart';
 import 'reader_settings_sheet.dart';
 import 'text_book_editor_screen.dart';
@@ -158,6 +159,7 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
 
   @override
   void dispose() {
+    ScreenService.release();
     _pageController?.dispose();
     _verticalController.dispose();
     SystemChrome.setPreferredOrientations([
@@ -223,7 +225,7 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
     }
 
     final mode = settings.themeMode;
-    final darkOverlayAlpha = (1.0 - settings.brightness).clamp(0.0, 0.78);
+    ScreenService.apply(settings);
     final barBg = mode.barColor;
     final barFg = mode.isDark ? Colors.white : AppConstants.inkColor;
     final barMuted =
@@ -348,13 +350,6 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
                     itemBuilder: (_, index) => buildPageContent(index),
                   )
                 : buildPageContent(_currentPage - 1),
-
-            if (darkOverlayAlpha > 0.01)
-              IgnorePointer(
-                child: Container(
-                  color: Colors.black.withValues(alpha: darkOverlayAlpha),
-                ),
-              ),
 
             // الشريط العلوي
             AnimatedPositioned(
@@ -505,6 +500,7 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
                             min: 1.0,
                             max: math.max(1.0, _totalPages.toDouble()),
                             activeColor: AppConstants.primaryColor,
+                            inactiveColor: barMuted.withValues(alpha: 0.35),
                             onChanged: _totalPages > 1
                                 ? (v) => setState(() => _sliderDragValue = v)
                                 : null,

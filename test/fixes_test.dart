@@ -162,4 +162,26 @@ void main() {
     expect(all.substring(bigStarts[page - 1]), startsWith(bare(big[page - 1])));
     expect(bigStarts[page - 1] + bare(big[page - 1]).length, greaterThan(anchor));
   });
+
+  test('مسح سجل الحاسبة لا يُلغيه السجل القديم في السحابة', () {
+    final cleared = LocalSnapshot.fromJson({
+      'calculatorUpdatedAt': DateTime(2026, 2).toIso8601String(),
+    });
+    final cloud = {
+      'calculatorHistory': ['1+1 = 2'],
+      'calculatorUpdatedAt': DateTime(2026, 1).toIso8601String(),
+    };
+    expect(
+      CloudSyncService.mergeSnapshots(cleared, remoteState: cloud)
+          .calculatorHistory,
+      isEmpty,
+    );
+    // جهاز جديد لم يُعدّل السجل يأخذ ما في السحابة
+    final fresh = LocalSnapshot.fromJson({});
+    expect(
+      CloudSyncService.mergeSnapshots(fresh, remoteState: cloud)
+          .calculatorHistory,
+      ['1+1 = 2'],
+    );
+  });
 }
