@@ -9,6 +9,7 @@ import '../state/app_state.dart';
 import '../widgets/blurred_drawer.dart';
 import '../widgets/top_date_header.dart';
 import 'calculator/calculator_screen.dart';
+import 'heart/heart_exercises_screen.dart';
 import 'counter/matn_counter_screen.dart';
 import 'library/library_screen.dart';
 import 'notes/notes_screen.dart';
@@ -201,6 +202,9 @@ class _HomeShellState extends State<HomeShell>
         ),
       AppSection.tasks => const TasksScreen(
           key: ValueKey('section_tasks'),
+        ),
+      AppSection.heart => const HeartExercisesScreen(
+          key: ValueKey('section_heart'),
         ),
       AppSection.notes => const NotesScreen(
           key: ValueKey('section_notes'),

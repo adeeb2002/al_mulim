@@ -8,6 +8,7 @@ import '../../core/constants/quran_data.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../models/quran_wird_model.dart';
 import '../../state/app_state.dart';
+import '../../widgets/confirm_dialog.dart';
 import '../../widgets/tashkeel_text_field.dart';
 
 /// قسم متابعة القرآن الكريم:
@@ -559,7 +560,15 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
             ),
             if (q.logs.isNotEmpty)
               TextButton(
-                onPressed: () => appState.clearQuranLogs(),
+                onPressed: () async {
+                  final ok = await confirmAction(
+                    context,
+                    title: 'مسح سجل الأوراد',
+                    message:
+                        'سيُحذف سجل الأوراد المنجزة. موضع قراءتك لن يتغير.',
+                  );
+                  if (ok) await appState.clearQuranLogs();
+                },
                 child: const Text('مسح السجل'),
               ),
           ],

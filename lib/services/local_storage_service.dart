@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/book_model.dart';
+import '../models/heart_exercise_model.dart';
 import '../models/matn_session_model.dart';
 import '../models/note_model.dart';
 import '../models/quran_wird_model.dart';
@@ -169,6 +170,7 @@ class LocalSnapshot {
     required this.calculatorHistory,
     required this.deletedIds,
     this.calculatorUpdatedAt,
+    this.heartExercises = const [],
   });
 
   final List<BookModel> books;
@@ -177,6 +179,7 @@ class LocalSnapshot {
   final List<TaskModel> tasks;
   final List<NoteModel> notes;
   final List<String> calculatorHistory;
+  final List<HeartExerciseModel> heartExercises;
 
   /// آخر تعديل على سجل الحاسبة، ليغلب المسحُ الأحدثُ السجلَّ الأقدم في السحابة
   final DateTime? calculatorUpdatedAt;
@@ -206,6 +209,7 @@ class LocalSnapshot {
         'tasks': tasks.map((t) => t.toJson()).toList(),
         'notes': notes.map((n) => n.toJson()).toList(),
         'calculatorHistory': calculatorHistory,
+        'heartExercises': heartExercises.map((e) => e.toJson()).toList(),
         'calculatorUpdatedAt': calculatorUpdatedAt?.toIso8601String(),
         'deletedIds': deletedIds,
       };
@@ -242,6 +246,10 @@ class LocalSnapshot {
           .map(NoteModel.fromJson)
           .toList(),
       calculatorHistory: rawHistory.whereType<String>().toList(),
+      heartExercises: ((json['heartExercises'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(HeartExerciseModel.fromJson)
+          .toList(),
       calculatorUpdatedAt:
           DateTime.tryParse(json['calculatorUpdatedAt'] as String? ?? ''),
       deletedIds: rawDeleted.whereType<String>().toList(),

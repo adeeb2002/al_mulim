@@ -172,6 +172,44 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
     super.dispose();
   }
 
+  /// أسطر «# » و«## » تُعرض عناوين
+  static TextSpan _styledPage(String text, double fontSize) {
+    final lines = text.split('\n');
+    final heading = RegExp(r'^(#{1,2}) +');
+    return TextSpan(
+      children: [
+        for (var i = 0; i < lines.length; i++) ...[
+          () {
+            final match = heading.firstMatch(lines[i]);
+            final newline = i == lines.length - 1 ? '' : '\n';
+            if (match == null) return TextSpan(text: '${lines[i]}$newline');
+            return TextSpan(
+              text: '${lines[i].substring(match.end)}$newline',
+              style: TextStyle(
+                fontSize: fontSize + (match[1]!.length == 1 ? 5 : 2.5),
+                fontWeight: FontWeight.w700,
+              ),
+            );
+          }(),
+        ],
+      ],
+    );
+  }
+
+  /// تقسيم الكتاب الكبير مكلف، فلا يُعاد إلا إذا تغيّر النص أو الحجم
+  String? _pagedText;
+  int? _pagedSize;
+  List<String> _pages = const [''];
+
+  List<String> _paginate(String text, int charsPerPage) {
+    if (!identical(text, _pagedText) || charsPerPage != _pagedSize) {
+      _pagedText = text;
+      _pagedSize = charsPerPage;
+      _pages = ArabicTextUtils.paginateText(text, charsPerPage: charsPerPage);
+    }
+    return _pages;
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
@@ -194,10 +232,7 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
     // تقسيم ذكي للنص حسب حجم الخط لضمان راحة القراءة والحفاظ الكامل على التشكيل
     final scaleFactor = 20.0 / settings.fontSize;
     final charsPerPage = (1100 * scaleFactor * scaleFactor).round().clamp(350, 2200);
-    final pages = ArabicTextUtils.paginateText(
-      book.textContent ?? '',
-      charsPerPage: charsPerPage,
-    );
+    final pages = _paginate(book.textContent ?? '', charsPerPage);
     _totalPages = math.max(1, pages.length);
 
     _pageStarts = ArabicTextUtils.pageStartOffsets(pages);
@@ -302,8 +337,8 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
                   ),
                 ),
               ],
-              SelectableText(
-                pageText,
+              SelectableText.rich(
+                _styledPage(pageText, settings.fontSize),
                 textDirection: TextDirection.rtl,
                 textAlign: TextAlign.justify,
                 style: bodyStyle,

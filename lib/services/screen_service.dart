@@ -16,6 +16,17 @@ abstract final class ScreenService {
   /// يعيد الشاشة إلى إعدادات الجهاز عند مغادرة القارئ
   static Future<void> release() => _send(null, false);
 
+  /// اهتزاز قوي عند إتمام عدد التكرار. يُرجع false إن لم يتوفر.
+  static Future<bool> vibrateCompletion() async {
+    try {
+      return await _channel.invokeMethod<bool>('vibrateCompletion') ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   static Future<void> _send(double? brightness, bool keepOn) async {
     if (_last == (brightness, keepOn)) return;
     _last = (brightness, keepOn);

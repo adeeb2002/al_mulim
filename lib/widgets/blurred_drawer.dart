@@ -192,7 +192,7 @@ class _DrawerPanel extends StatelessWidget {
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     child: Text(
-                      'الأقسام السبعة',
+                      'الأقسام',
                       style: TextStyle(
                         fontFamily: AppConstants.fontFamily,
                         fontSize: 11.5,

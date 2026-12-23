@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 import '../models/book_model.dart';
+import '../models/heart_exercise_model.dart';
 import '../models/matn_session_model.dart';
 import '../models/note_model.dart';
 import '../models/quran_wird_model.dart';
@@ -177,6 +178,7 @@ class CloudSyncService {
     Iterable<Map<String, dynamic>> remoteBooks = const [],
     Iterable<Map<String, dynamic>> remoteTasks = const [],
     Iterable<Map<String, dynamic>> remoteNotes = const [],
+    Iterable<Map<String, dynamic>> remoteExercises = const [],
     Map<String, dynamic>? remoteState,
     Set<String> remoteDeletedIds = const {},
   }) {
@@ -215,7 +217,17 @@ class CloudSyncService {
       }
     }
 
+    final exercises = {for (final e in local.heartExercises) e.id: e};
+    for (final data in remoteExercises) {
+      final remote = HeartExerciseModel.fromJson(data);
+      final existing = exercises[remote.id];
+      if (existing == null || remote.updatedAt.isAfter(existing.updatedAt)) {
+        exercises[remote.id] = remote;
+      }
+    }
+
     books.removeWhere((id, _) => deleted.contains(id));
+    exercises.removeWhere((id, _) => deleted.contains(id));
     tasks.removeWhere((id, _) => deleted.contains(id));
     notes.removeWhere((id, _) => deleted.contains(id));
 
@@ -255,6 +267,7 @@ class CloudSyncService {
       tasks: tasks.values.toList(),
       notes: notes.values.toList(),
       calculatorHistory: history,
+      heartExercises: exercises.values.toList(),
       calculatorUpdatedAt: historyAt,
       deletedIds: const [],
     );
@@ -282,6 +295,7 @@ class CloudSyncService {
       final booksCol = userDoc.collection('books');
       final tasksCol = userDoc.collection('tasks');
       final notesCol = userDoc.collection('notes');
+      final heartCol = userDoc.collection('heart');
       final deletedCol = userDoc.collection('deleted');
       final stateDoc = userDoc.collection('meta').doc('state');
 
@@ -289,6 +303,7 @@ class CloudSyncService {
       final remoteBooks = await booksCol.get();
       final remoteTasks = await tasksCol.get();
       final remoteNotes = await notesCol.get();
+      final remoteHeart = await heartCol.get();
       final remoteDeleted = await deletedCol.get();
       final remoteState = await stateDoc.get();
 
@@ -298,6 +313,7 @@ class CloudSyncService {
         remoteBooks: remoteBooks.docs.map((d) => d.data()),
         remoteTasks: remoteTasks.docs.map((d) => d.data()),
         remoteNotes: remoteNotes.docs.map((d) => d.data()),
+        remoteExercises: remoteHeart.docs.map((d) => d.data()),
         remoteState: remoteState.data(),
         remoteDeletedIds: remoteDeleted.docs.map((d) => d.id).toSet(),
       );
@@ -329,7 +345,7 @@ class CloudSyncService {
       final deletedAt = DateTime.now().toIso8601String();
       for (final id in local.deletedIds.toSet()) {
         await put(deletedCol.doc(id), {'deletedAt': deletedAt});
-        for (final col in [booksCol, tasksCol, notesCol]) {
+        for (final col in [booksCol, tasksCol, notesCol, heartCol]) {
           await reserve(0);
           batch.delete(col.doc(id));
         }
@@ -347,6 +363,9 @@ class CloudSyncService {
       }
       for (final note in merged.notes) {
         await put(notesCol.doc(note.id), note.toJson());
+      }
+      for (final exercise in merged.heartExercises) {
+        await put(heartCol.doc(exercise.id), exercise.toJson());
       }
       await put(stateDoc, {
         'quranState': merged.quranState.toJson(),

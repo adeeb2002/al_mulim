@@ -10,6 +10,7 @@ import '../core/constants/quran_data.dart';
 import '../core/utils/arabic_text_utils.dart';
 import '../core/utils/date_formatter.dart';
 import '../models/book_model.dart';
+import '../models/heart_exercise_model.dart';
 import '../models/matn_session_model.dart';
 import '../models/note_model.dart';
 import '../models/quran_wird_model.dart';
@@ -76,8 +77,13 @@ class AppState extends ChangeNotifier with PdfSync {
 
   // مهام طالب العلم
   List<TaskModel> _tasks = [];
+  List<TaskModel> get finishedTasks =>
+      _tasks.where((t) => t.isFinished).toList()
+        ..sort((a, b) => b.finishedAt!.compareTo(a.finishedAt!));
+
+  /// المهام الجارية
   List<TaskModel> get tasks {
-    final copy = [..._tasks];
+    final copy = _tasks.where((t) => !t.isFinished).toList();
     copy.sort((a, b) {
       final pCmp = a.priority.index.compareTo(b.priority.index);
       if (pCmp != 0) return pCmp;
@@ -104,6 +110,15 @@ class AppState extends ChangeNotifier with PdfSync {
 
   // المعرفات المحذوفة بانتظار المزامنة
   List<String> _deletedIds = [];
+
+  // الرياضات القلبية
+  List<HeartExerciseModel> _heart = [];
+  List<HeartExerciseModel> get activeHeartExercises =>
+      _heart.where((e) => !e.isCompleted).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  List<HeartExerciseModel> get completedHeartExercises =>
+      _heart.where((e) => e.isCompleted).toList()
+        ..sort((a, b) => b.completedAt!.compareTo(a.completedAt!));
 
   // حالة الحساب والمزامنة
   CloudUserProfile? _user;
@@ -138,6 +153,7 @@ class AppState extends ChangeNotifier with PdfSync {
     _notes = snapshot.notes;
     _calculatorHistory = snapshot.calculatorHistory;
     _calculatorUpdatedAt = snapshot.calculatorUpdatedAt;
+    _heart = [...snapshot.heartExercises];
     _deletedIds = List<String>.from(snapshot.deletedIds);
     _readerSettings = await _localStorage.loadReaderSettings();
     _lastSyncedAt = _localStorage.lastSyncedAt;
@@ -202,6 +218,7 @@ class AppState extends ChangeNotifier with PdfSync {
         notes: _notes,
         calculatorHistory: _calculatorHistory,
         calculatorUpdatedAt: _calculatorUpdatedAt,
+        heartExercises: _heart,
         deletedIds: _deletedIds,
       );
 
@@ -280,6 +297,7 @@ class AppState extends ChangeNotifier with PdfSync {
       _notes = [...merged.notes];
       _calculatorHistory = [...merged.calculatorHistory];
       _calculatorUpdatedAt = merged.calculatorUpdatedAt;
+      _heart = [...merged.heartExercises];
       _deletedIds = [];
       _lastSyncedAt = DateTime.now();
       await _localStorage.saveSnapshot(_buildSnapshot());
@@ -814,15 +832,92 @@ class AppState extends ChangeNotifier with PdfSync {
     await _persistAndScheduleSync();
   }
 
-  /// حذف المهمة عند إنهائها وإرجاع ملخص عدد الأيام التي استمرتها قائمة
-  Future<String> finishAndDeleteTask(String id) async {
+  Future<void> _updateTask(String id, TaskModel Function(TaskModel) change) async {
     final index = _tasks.indexWhere((t) => t.id == id);
-    if (index == -1) return '';
-    final task = _tasks.removeAt(index);
-    final elapsedDays = DateFormatter.daysSince(task.startDate);
+    if (index == -1) return;
+    _tasks[index] = change(_tasks[index]).copyWith(updatedAt: DateTime.now());
+    await _persistAndScheduleSync();
+  }
+
+  /// مربع الإنجاز: يسجّل إتمام المهمة لليوم أو يلغيه
+  Future<void> setTaskDoneToday(String id, bool done) {
+    final today = DateFormatter.dayKey(DateTime.now());
+    return _updateTask(id, (task) {
+      final dates = task.doneDates.where((d) => d != today).toList();
+      if (done) dates.add(today);
+      return task.copyWith(doneDates: dates);
+    });
+  }
+
+  /// نقل المهمة إلى «المنتهى منها»
+  Future<void> finishTask(String id) =>
+      _updateTask(id, (t) => t.copyWith(finishedAt: DateTime.now()));
+
+  Future<void> restoreTask(String id) =>
+      _updateTask(id, (t) => t.copyWith(clearFinished: true));
+
+  /// حذف نهائي
+  Future<void> deleteTask(String id) async {
+    _tasks.removeWhere((t) => t.id == id);
     _deletedIds.add(id);
     await _persistAndScheduleSync();
-    return 'أُنهيت وحُذفت المهمة «${task.title}».\nاستمرت قائمة لمدة: ${DateFormatter.formatDaysCount(elapsedDays)}.';
+  }
+
+  // ============== الرياضات القلبية ==============
+
+  Future<void> addHeartExercise(String title, int targetDays) async {
+    final now = DateTime.now();
+    _heart = [
+      HeartExerciseModel(
+        id: _uuid.v4(),
+        title: title.trim(),
+        targetDays: targetDays.clamp(1, 9999),
+        createdAt: now,
+        updatedAt: now,
+      ),
+      ..._heart,
+    ];
+    await _persistAndScheduleSync();
+  }
+
+  /// يسجّل إنجاز اليوم مرة واحدة. يُرجع true إن اكتملت الرياضة بهذا التسجيل.
+  Future<bool> markHeartToday(String id) async {
+    final index = _heart.indexWhere((e) => e.id == id);
+    if (index == -1) return false;
+    final exercise = _heart[index];
+    final today = DateFormatter.dayKey(DateTime.now());
+    if (exercise.isCompleted || exercise.doneDates.contains(today)) {
+      return false;
+    }
+    final dates = [...exercise.doneDates, today];
+    final completed = dates.length >= exercise.targetDays;
+    _heart[index] = exercise.copyWith(
+      doneDates: dates,
+      updatedAt: DateTime.now(),
+      completedAt: completed ? DateTime.now() : null,
+    );
+    await _persistAndScheduleSync();
+    return completed;
+  }
+
+  Future<void> unmarkHeartToday(String id) async {
+    final index = _heart.indexWhere((e) => e.id == id);
+    if (index == -1) return;
+    final today = DateFormatter.dayKey(DateTime.now());
+    final exercise = _heart[index];
+    if (!exercise.doneDates.contains(today)) return;
+    _heart[index] = exercise.copyWith(
+      doneDates: exercise.doneDates.where((d) => d != today).toList(),
+      updatedAt: DateTime.now(),
+      clearCompleted: true,
+    );
+    await _persistAndScheduleSync();
+  }
+
+  Future<void> deleteHeartExercise(String id) async {
+    _heart.removeWhere((e) => e.id == id);
+    _deletedIds.add(id);
+    await _persistAndScheduleSync();
   }
 
   // ============== الملاحظات (Google Keep style) ==============

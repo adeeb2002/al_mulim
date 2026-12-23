@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
@@ -6,9 +9,11 @@ import 'package:provider/provider.dart';
 import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/arabic_text_utils.dart';
+import '../../core/utils/docx_parser.dart';
 import '../../models/book_model.dart';
 import '../../state/app_state.dart';
 import '../../widgets/bookshelf_view.dart';
+import '../../widgets/confirm_dialog.dart';
 import '../../widgets/pdf_cloud_widgets.dart';
 import '../../widgets/tashkeel_text_field.dart';
 import 'pdf_reader_screen.dart';
@@ -66,28 +71,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }).toList();
   }
 
-  Future<void> _importPdfBook() async {
-    try {
-      final picked = await FilePicker.pickFile(
-        dialogTitle: 'اختر ملف PDF',
-        type: FileType.custom,
-        allowedExtensions: const ['pdf'],
-      );
-      if (picked == null || picked.path == null || !mounted) return;
+  /// نافذة العنوان والمؤلف والتصنيف عند استيراد ملف
+  Future<({String title, String author, String category})?> _askBookDetails(
+    String heading,
+    String defaultTitle,
+  ) async {
+    final titleController = TextEditingController(text: defaultTitle);
+    final authorController = TextEditingController();
+    final categoryController = TextEditingController(
+      text: widget.collection == BookCollection.myBooks ? 'مصنفاتي' : 'عام',
+    );
 
-      final defaultTitle = p.basenameWithoutExtension(picked.name);
-      final titleController = TextEditingController(text: defaultTitle);
-      final authorController = TextEditingController();
-      final categoryController = TextEditingController(
-        text: widget.collection == BookCollection.myBooks ? 'مصنفاتي' : 'عام',
-      );
-
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => ControllerScope(
-          controllers: [titleController, authorController, categoryController],
-          child: AlertDialog(
-          title: const Text('إضافة كتاب PDF'),
+    return showDialog<({String title, String author, String category})>(
+      context: context,
+      builder: (ctx) => ControllerScope(
+        controllers: [titleController, authorController, categoryController],
+        child: AlertDialog(
+          title: Text(heading),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -117,24 +117,83 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
+              onPressed: () => Navigator.pop(ctx),
               child: const Text('إلغاء'),
             ),
             ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () => Navigator.pop(ctx, (
+                title: titleController.text,
+                author: authorController.text,
+                category: categoryController.text,
+              )),
               child: const Text('إضافة للرف'),
             ),
           ],
         ),
-        ),
+      ),
+    );
+  }
+
+  /// استيراد ملف Word ككتاب نصي
+  Future<void> _importWordBook() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final picked = await FilePicker.pickFile(
+        dialogTitle: 'اختر ملف Word',
+        type: FileType.custom,
+        allowedExtensions: const ['docx'],
+      );
+      if (picked == null || picked.path == null || !mounted) return;
+
+      final bytes = await File(picked.path!).readAsBytes();
+      final content = await compute(DocxParser.parse, bytes);
+      if (!mounted) return;
+
+      final details = await _askBookDetails(
+        'إضافة كتاب من Word',
+        p.basenameWithoutExtension(picked.name),
+      );
+      if (details == null || !mounted) return;
+
+      await context.read<AppState>().addTextBook(
+            title: details.title,
+            content: content,
+            author: details.author,
+            category: details.category,
+            collection: widget.collection,
+          );
+      messenger.showSnackBar(
+        const SnackBar(content: Text('أُضيف كتاب الوورد إلى الرف.')),
+      );
+    } on DocxException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('تعذّر استيراد ملف الوورد.')),
+      );
+    }
+  }
+
+  Future<void> _importPdfBook() async {
+    try {
+      final picked = await FilePicker.pickFile(
+        dialogTitle: 'اختر ملف PDF',
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+      );
+      if (picked == null || picked.path == null || !mounted) return;
+
+      final details = await _askBookDetails(
+        'إضافة كتاب PDF',
+        p.basenameWithoutExtension(picked.name),
       );
 
-      if (confirmed == true && mounted) {
+      if (details != null && mounted) {
         await context.read<AppState>().addPdfBook(
               sourcePath: picked.path!,
-              title: titleController.text,
-              author: authorController.text,
-              category: categoryController.text,
+              title: details.title,
+              author: details.author,
+              category: details.category,
               collection: widget.collection,
             );
         if (mounted) {
@@ -163,8 +222,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void _openAddSheet() {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -201,6 +261,29 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 onTap: () {
                   Navigator.pop(ctx);
                   _importPdfBook();
+                },
+              ),
+              const Divider(height: 12),
+              ListTile(
+                leading: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE7EEF8),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.description_outlined,
+                    color: Color(0xFF23476B),
+                  ),
+                ),
+                title: const Text('استيراد ملف Word (.docx)'),
+                subtitle: const Text(
+                  'يُستخرج نصه ويُقرأ ككتاب نصي منسّق',
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _importWordBook();
                 },
               ),
               const Divider(height: 12),
@@ -426,7 +509,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
             Icons.phonelink_erase_rounded,
             'إزالة النسخة من هذا الجهاز',
             'يبقى الكتاب في السحابة ويمكن تنزيله لاحقاً',
-            () => appState.removeLocalPdf(book.id),
+            () async {
+              final ok = await confirmAction(
+                context,
+                title: 'إزالة النسخة من الجهاز',
+                message:
+                    'يبقى «${book.title}» في السحابة، وتحتاج إنترنت لتنزيله مجدداً.',
+                confirmLabel: 'إزالة',
+              );
+              if (ok) await appState.removeLocalPdf(book.id);
+            },
           ),
         ],
       _ => const [],
@@ -542,8 +634,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
           Expanded(
             child: filteredBooks.isEmpty
                 ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(28),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(28, 20, 28, 84),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -598,6 +690,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 icon: const Icon(Icons.picture_as_pdf_rounded,
                                     size: 19),
                                 label: const Text('استيراد PDF'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _importWordBook,
+                                icon: const Icon(Icons.description_outlined,
+                                    size: 19),
+                                label: const Text('استيراد Word'),
                               ),
                               OutlinedButton.icon(
                                 onPressed: _openAddTextBook,

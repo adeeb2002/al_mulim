@@ -6,11 +6,22 @@ import '../../core/utils/arabic_text_utils.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../models/note_model.dart';
 import '../../state/app_state.dart';
+import '../../widgets/confirm_dialog.dart';
 import '../../widgets/tashkeel_text_field.dart';
 
-/// حذف الملاحظة مع إتاحة التراجع
-void _deleteWithUndo(BuildContext context, AppState appState, NoteModel note) {
+/// حذف الملاحظة بعد التأكيد، مع إتاحة التراجع. تُرجع true إن حُذفت.
+Future<bool> _deleteWithUndo(
+  BuildContext context,
+  AppState appState,
+  NoteModel note,
+) async {
   final messenger = ScaffoldMessenger.of(context);
+  final ok = await confirmAction(
+    context,
+    title: 'حذف الملاحظة',
+    message: 'هل تريد حذف هذه الملاحظة؟',
+  );
+  if (!ok) return false;
   appState.deleteNote(note.id);
   messenger
     ..hideCurrentSnackBar()
@@ -26,6 +37,7 @@ void _deleteWithUndo(BuildContext context, AppState appState, NoteModel note) {
         ),
       ),
     );
+  return true;
 }
 
 /// قسم الملاحظات بأسلوب Google Keep: تدوين سريع، تنظيم، تثبيت، ألوان هادئة، تعديل وبحث
@@ -490,13 +502,15 @@ class _NoteEditorScreenState extends State<_NoteEditorScreen> {
             if (widget.existing != null)
               IconButton(
                 onPressed: () async {
-                  _deleted = true;
-                  _deleteWithUndo(
+                  final navigator = Navigator.of(context);
+                  final deleted = await _deleteWithUndo(
                     context,
                     context.read<AppState>(),
                     widget.existing!,
                   );
-                  Navigator.pop(context);
+                  if (!deleted) return;
+                  _deleted = true;
+                  navigator.pop();
                 },
                 icon: const Icon(
                   Icons.delete_outline_rounded,

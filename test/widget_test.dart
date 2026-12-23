@@ -50,8 +50,8 @@ void main() {
       expect(AppConstants.appName, 'المُلِمُّ لِطَالِبِ العِلْمِ');
     });
 
-    test('الأقسام السبعة في القائمة الجانبية والخمسة في الشريط السفلي', () {
-      expect(AppSection.values.length, 7);
+    test('أقسام القائمة الجانبية الثمانية والخمسة في الشريط السفلي', () {
+      expect(AppSection.values.length, 8);
       expect(
         AppSection.bottomNavSections.map((s) => s.navTitle).toList(),
         ['المكتبة', 'متابعة القرآن', 'التكرار', 'المهام', 'الملاحظات'],
@@ -135,7 +135,7 @@ void main() {
       expect(state.counterState.sessions.first.targetCount, 3);
     });
 
-    test('المهام تُحذف عند الإنهاء وتُرجع ملخص عدد الأيام', () async {
+    test('المهمة المنتهاة تُنقل إلى المنتهى منها', () async {
       final state = AppState(
         localStorage: _InMemoryLocalStorage(),
         cloudSync: _OfflineCloudSync(),
@@ -150,9 +150,9 @@ void main() {
       );
       expect(state.tasks.length, 1);
 
-      final summary = await state.finishAndDeleteTask(state.tasks.first.id);
+      await state.finishTask(state.tasks.first.id);
       expect(state.tasks, isEmpty);
-      expect(summary, contains('4 أيام'));
+      expect(state.finishedTasks.single.title, 'حفظ الأربعين النووية');
     });
 
     test('استقلالية المكتبة ومصنفاتي (كُتبي)', () async {

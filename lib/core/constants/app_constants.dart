@@ -81,6 +81,13 @@ enum AppSection {
     activeIcon: Icons.task_alt_rounded,
     inBottomNav: true,
   ),
+  heart(
+    drawerTitle: 'الرياضات القلبية',
+    navTitle: 'الرياضات',
+    icon: Icons.favorite_border_rounded,
+    activeIcon: Icons.favorite_rounded,
+    inBottomNav: false,
+  ),
   notes(
     drawerTitle: 'الملاحظات',
     navTitle: 'الملاحظات',

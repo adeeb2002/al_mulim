@@ -76,6 +76,10 @@ abstract final class DateFormatter {
     return '$days يوماً';
   }
 
+  /// مفتاح اليوم المحلي yyyy-MM-dd
+  static String dayKey(DateTime date) =>
+      '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
   /// حساب عدد الأيام المنقضية منذ تاريخ البداية (بتصفير الوقت للدقة)
   static int daysSince(DateTime startDate, {DateTime? now}) {
     final current = now ?? DateTime.now();
