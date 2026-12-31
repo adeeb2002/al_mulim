@@ -7,13 +7,14 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
+import '../../features/writing/docx_exporter.dart';
 import '../../features/writing/pdf_exporter.dart';
 import '../../features/writing/writing_document.dart';
 import '../../features/writing/writing_features.dart';
 import '../../models/book_model.dart';
 import '../../state/app_state.dart';
 
-enum _Target { library, myBooks, device, txt, json }
+enum _Target { library, myBooks, device, docx, txt, json }
 
 String _safeName(String title) =>
     title.replaceAll(RegExp(r'[\\/:*?"<>|\n]'), ' ').trim();
@@ -60,6 +61,11 @@ Future<void> exportDocument(BuildContext context, WritingDocument doc) async {
               ],
               if (appState.hasFeature(WritingFeature.fileImportExport)) ...[
                 ListTile(
+                  leading: const Icon(Icons.description_outlined),
+                  title: const Text('حفظ Word (DOCX)'),
+                  onTap: () => Navigator.pop(ctx, _Target.docx),
+                ),
+                ListTile(
                   leading: const Icon(Icons.text_snippet_outlined),
                   title: const Text('حفظ نص (TXT)'),
                   onTap: () => Navigator.pop(ctx, _Target.txt),
@@ -90,6 +96,11 @@ Future<void> exportDocument(BuildContext context, WritingDocument doc) async {
   final progress = ValueNotifier<String>('جارٍ التجهيز...');
   var dialogOpen = false;
   try {
+    if (target == _Target.docx) {
+      await save('docx', await exportDocx(doc, appState.writingDir),
+          'حُفظ ملف Word.');
+      return;
+    }
     if (target == _Target.txt) {
       await save('txt', utf8.encode(doc.plainText), 'حُفظ الملف النصي.');
       return;

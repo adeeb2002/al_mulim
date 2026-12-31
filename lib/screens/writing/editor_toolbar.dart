@@ -23,6 +23,9 @@ class EditorToolbar extends StatefulWidget {
     required this.onInsertImage,
     required this.onInsertEmbed,
     required this.onLink,
+    required this.onInsertTable,
+    required this.onBookmark,
+    required this.onComments,
   });
 
   final QuillController controller;
@@ -31,6 +34,9 @@ class EditorToolbar extends StatefulWidget {
   final VoidCallback onInsertImage;
   final void Function(String type) onInsertEmbed;
   final VoidCallback onLink;
+  final VoidCallback onInsertTable;
+  final VoidCallback onBookmark;
+  final VoidCallback onComments;
 
   @override
   State<EditorToolbar> createState() => _EditorToolbarState();
@@ -294,6 +300,14 @@ class _EditorToolbarState extends State<EditorToolbar> {
               ),
             if (has(WritingFeature.images))
               _button(Icons.image_outlined, 'إدراج صورة', widget.onInsertImage),
+            if (has(WritingFeature.tables))
+              _button(Icons.table_chart_outlined, 'إدراج جدول',
+                  widget.onInsertTable),
+            if (has(WritingFeature.bookmarks))
+              _button(Icons.bookmark_add_outlined, 'إشارة مرجعية',
+                  widget.onBookmark),
+            if (has(WritingFeature.comments))
+              _button(Icons.comment_outlined, 'التعليقات', widget.onComments),
             if (has(WritingFeature.dividers))
               _button(Icons.horizontal_rule_rounded, 'فاصل زخرفي',
                   () => widget.onInsertEmbed('divider')),

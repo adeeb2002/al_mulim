@@ -62,6 +62,9 @@ class CloudSyncService {
 
   bool get isFirebaseConfigured => _firebaseAvailable;
 
+  /// يُطفأ حين تكون مزامنة المستندات على الواي فاي فقط والشبكة غيرها
+  bool uploadDocuments = true;
+
   CloudUserProfile? get currentUser {
     final user = _auth?.currentUser;
     if (user == null) return null;
@@ -396,7 +399,7 @@ class CloudSyncService {
       for (final exercise in merged.heartExercises) {
         await put(heartCol.doc(exercise.id), exercise.toJson());
       }
-      for (final document in merged.documents) {
+      for (final document in [if (uploadDocuments) ...merged.documents]) {
         final data = _documentToCloud(document);
         if (_sizeOf(data) > _maxDocBytes) {
           tooLarge.add(document.title);

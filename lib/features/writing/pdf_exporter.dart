@@ -6,6 +6,7 @@ import 'package:image/image.dart' as img;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import 'embeds.dart';
 import 'page_renderer.dart';
 import 'writing_document.dart';
 
@@ -19,7 +20,11 @@ enum PdfQuality {
 }
 
 typedef _Raw = ({Uint8List rgba, int width, int height});
-typedef _Page = ({Uint8List jpeg, List<(List<double>, String)> links});
+typedef _Page = ({
+  Uint8List jpeg,
+  List<(List<double>, String)> links,
+  List<(String, double)> anchors,
+});
 
 Uint8List _toJpeg(_Raw raw) => img.encodeJpg(
       img.Image.fromBytes(
@@ -35,6 +40,10 @@ Future<Uint8List> _assemble(
   ({List<_Page> pages, double width, double height, String title}) data,
 ) {
   final pdf = pw.Document(title: data.title);
+  final anchors = {
+    for (final page in data.pages)
+      for (final (name, _) in page.anchors) name,
+  };
   for (final page in data.pages) {
     pdf.addPage(
       pw.Page(
@@ -47,15 +56,35 @@ Future<Uint8List> _assemble(
               width: data.width,
               height: data.height,
             ),
-            for (final (r, url) in page.links)
+            for (final (name, top) in page.anchors)
               pw.Positioned(
-                left: r[0],
-                top: r[1],
-                child: pw.UrlLink(
-                  destination: url,
-                  child: pw.SizedBox(width: r[2], height: r[3]),
+                left: 0,
+                top: top,
+                child: pw.Anchor(
+                  name: name,
+                  child: pw.SizedBox(width: 1, height: 1),
                 ),
               ),
+            for (final (r, url) in page.links)
+              if (!url.startsWith(bookmarkLinkPrefix))
+                pw.Positioned(
+                  left: r[0],
+                  top: r[1],
+                  child: pw.UrlLink(
+                    destination: url,
+                    child: pw.SizedBox(width: r[2], height: r[3]),
+                  ),
+                )
+              else if (anchors
+                  .contains(url.substring(bookmarkLinkPrefix.length)))
+                pw.Positioned(
+                  left: r[0],
+                  top: r[1],
+                  child: pw.Link(
+                    destination: url.substring(bookmarkLinkPrefix.length),
+                    child: pw.SizedBox(width: r[2], height: r[3]),
+                  ),
+                ),
           ],
         ),
       ),
@@ -86,6 +115,7 @@ Future<Uint8List> exportPdf(
       image.dispose();
       pages.add((
         jpeg: await compute(_toJpeg, raw),
+        anchors: layout.pages[i].anchors,
         links: [
           for (final (rect, url) in layout.pages[i].links)
             ([rect.left, rect.top, rect.width, rect.height], url),

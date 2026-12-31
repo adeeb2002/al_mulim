@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/constants/app_constants.dart';
+import '../../features/writing/page_renderer.dart';
 import '../../features/writing/writing_document.dart';
 import '../../widgets/controller_scope.dart';
 
@@ -90,6 +92,67 @@ Future<void> showPageSetupSheet(
                           apply(setup.copyWith(paragraphSpacing: v)),
                     ),
                   ),
+                  ListTile(
+                    title: const Text('المسافة قبل الفقرة'),
+                    subtitle: Slider(
+                      value: setup.spacingBefore.clamp(0, 24),
+                      max: 24,
+                      divisions: 12,
+                      label: '${setup.spacingBefore.round()}',
+                      onChanged: (v) => apply(setup.copyWith(spacingBefore: v)),
+                    ),
+                  ),
+                  ListTile(
+                    title: const Text('المسافة البادئة للسطر الأول'),
+                    subtitle: Slider(
+                      value: setup.firstLineIndent.clamp(0, 48),
+                      max: 48,
+                      divisions: 8,
+                      label: '${setup.firstLineIndent.round()}',
+                      onChanged: (v) =>
+                          apply(setup.copyWith(firstLineIndent: v)),
+                    ),
+                  ),
+                  SwitchListTile(
+                    title: const Text('ترقيم العناوين تلقائياً'),
+                    subtitle: const Text('يظهر في المعاينة والتصدير'),
+                    value: setup.numberHeadings,
+                    onChanged: (v) => apply(setup.copyWith(numberHeadings: v)),
+                  ),
+                  for (final (i, label) in const [
+                    'لون العنوان الرئيس',
+                    'لون العنوان الفرعي',
+                    'لون العنوان الصغير',
+                  ].indexed)
+                    ListTile(
+                      title: Text(label),
+                      subtitle: Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final hex in const [
+                            '',
+                            '#1B5E4A',
+                            '#23476B',
+                            '#6B2D3E',
+                            '#B58A3A',
+                            '#B9382C',
+                          ])
+                            ChoiceChip(
+                              showCheckmark: false,
+                              selected: setup.headingColors[i] == hex,
+                              label: Icon(
+                                Icons.circle,
+                                size: 18,
+                                color: parseColor(hex) ?? AppConstants.inkColor,
+                              ),
+                              onSelected: (_) => apply(setup.copyWith(
+                                headingColors: [...setup.headingColors]
+                                  ..[i] = hex,
+                              )),
+                            ),
+                        ],
+                      ),
+                    ),
                   TextField(
                     controller: header,
                     decoration: const InputDecoration(labelText: 'رأس الصفحة'),

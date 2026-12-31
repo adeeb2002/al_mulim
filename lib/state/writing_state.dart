@@ -19,6 +19,7 @@ mixin WritingState on ChangeNotifier {
     String title = '',
     List<dynamic>? ops,
     PageSetup setup = const PageSetup(),
+    List<DocComment> comments = const [],
   }) async {
     final now = DateTime.now();
     final doc = WritingDocument(
@@ -29,6 +30,7 @@ mixin WritingState on ChangeNotifier {
             {'insert': '\n'}
           ],
       setup: setup,
+      comments: comments,
       createdAt: now,
       updatedAt: now,
     );
@@ -43,11 +45,17 @@ mixin WritingState on ChangeNotifier {
     String? title,
     List<dynamic>? ops,
     PageSetup? setup,
+    List<DocComment>? comments,
   }) async {
     final index = _documents.indexWhere((d) => d.id == id);
     if (index == -1) return;
     final current = _documents[index];
-    final next = current.copyWith(title: title, ops: ops, setup: setup);
+    final next = current.copyWith(
+      title: title,
+      ops: ops,
+      setup: setup,
+      comments: comments,
+    );
     if (jsonEncode(next.toJson()) == jsonEncode(current.toJson())) return;
     _documents[index] = next.copyWith(updatedAt: DateTime.now());
     await _self._persistAndScheduleSync();
@@ -66,10 +74,39 @@ mixin WritingState on ChangeNotifier {
     if (!_self.isFirebaseConfigured || _self._user == null) {
       return 'محفوظ على الجهاز';
     }
-    final synced = _self._lastSyncedAt;
-    return synced == null || doc.updatedAt.isAfter(synced)
-        ? 'بانتظار المزامنة'
-        : 'محفوظ سحابياً';
+    if (!_isDocumentPending(doc)) return 'محفوظ سحابياً';
+    return _documentsWaitingForWifi ? 'بانتظار الواي فاي' : 'بانتظار المزامنة';
+  }
+
+  bool _isDocumentPending(WritingDocument doc) {
+    final synced = _documentsSyncedAt;
+    return synced == null || doc.updatedAt.isAfter(synced);
+  }
+
+  // ============== المزامنة عبر الواي فاي فقط ==============
+
+  bool _documentsWifiOnly = false;
+  bool _documentsWaitingForWifi = false;
+  DateTime? _documentsSyncedAt;
+  bool get documentsWifiOnly => _documentsWifiOnly;
+
+  Future<void> setDocumentsWifiOnly(bool value) async {
+    _documentsWifiOnly = value;
+    notifyListeners();
+    await _self._localStorage.setDocumentsWifiOnly(value);
+    if (!value) await _self.syncNow();
+  }
+
+  /// هل تُرفع المستندات في هذه المزامنة؟
+  Future<bool> _mayUploadDocuments() async {
+    if (!_documentsWifiOnly) return true;
+    try {
+      final results = await _self._connectivityCheck();
+      return results.contains(ConnectivityResult.wifi) ||
+          results.contains(ConnectivityResult.ethernet);
+    } catch (_) {
+      return false;
+    }
   }
 
   Directory get writingDir => _self._localStorage.writingDir;

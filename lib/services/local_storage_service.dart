@@ -27,6 +27,9 @@ class LocalStorageService {
   static const String _keyWritingSession = 'writing_session_json';
   static const String _keyWritingOff = 'writing_disabled_features';
 
+  static const String _keyDocsWifiOnly = 'writing_wifi_only';
+  static const String _keyDocsSyncedAt = 'writing_synced_at';
+
   SharedPreferences? _prefs;
   Directory? _appDir;
   Directory? _booksDir;
@@ -108,6 +111,21 @@ class LocalStorageService {
     await matnFile(name).parent.create(recursive: true);
     await File(sourcePath).copy(matnFile(name).path);
     return name;
+  }
+
+  bool get documentsWifiOnly => _prefs?.getBool(_keyDocsWifiOnly) ?? false;
+
+  Future<void> setDocumentsWifiOnly(bool value) async {
+    await init();
+    await _prefs?.setBool(_keyDocsWifiOnly, value);
+  }
+
+  DateTime? get documentsSyncedAt =>
+      DateTime.tryParse(_prefs?.getString(_keyDocsSyncedAt) ?? '');
+
+  Future<void> setDocumentsSyncedAt(DateTime time) async {
+    await init();
+    await _prefs?.setString(_keyDocsSyncedAt, time.toIso8601String());
   }
 
   bool get pdfAutoUpload => _prefs?.getBool(_keyPdfAutoUpload) ?? true;

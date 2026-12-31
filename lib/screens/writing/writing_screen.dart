@@ -70,6 +70,7 @@ class _WritingScreenState extends State<WritingScreen> {
           title: source.title,
           ops: source.ops,
           setup: source.setup,
+          comments: source.comments,
         );
       } else {
         final text = ext == '.docx'
@@ -100,6 +101,12 @@ class _WritingScreenState extends State<WritingScreen> {
             builder: (_, app, _) => ListView(
               shrinkWrap: true,
               children: [
+                SwitchListTile(
+                  title: const Text('مزامنة المستندات عبر الواي فاي فقط'),
+                  value: app.documentsWifiOnly,
+                  onChanged: app.setDocumentsWifiOnly,
+                ),
+                const Divider(),
                 const ListTile(title: Text('ميزات قسم الكتابة')),
                 for (final f in WritingFeature.values)
                   SwitchListTile(

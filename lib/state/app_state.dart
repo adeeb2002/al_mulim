@@ -10,6 +10,7 @@ import '../core/constants/app_constants.dart';
 import '../core/constants/quran_data.dart';
 import '../core/utils/arabic_text_utils.dart';
 import '../core/utils/date_formatter.dart';
+import '../features/writing/embeds.dart';
 import '../features/writing/writing_document.dart';
 import '../features/writing/writing_features.dart';
 import '../models/book_model.dart';
@@ -162,6 +163,8 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
     _documents = [...snapshot.documents];
     _disabledFeatures = _localStorage.disabledWritingFeatures.toSet();
     _session = _localStorage.loadWritingSession();
+    _documentsWifiOnly = _localStorage.documentsWifiOnly;
+    _documentsSyncedAt = _localStorage.documentsSyncedAt;
     _readerSettings = await _localStorage.loadReaderSettings();
     _lastSyncedAt = _localStorage.lastSyncedAt;
     _autoUpload = _localStorage.pdfAutoUpload;
@@ -275,7 +278,10 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
     // نسخة مستقلة حتى لا تتغير القوائم أثناء الرفع
     final snapshot = LocalSnapshot.fromJson(_buildSnapshot().toJson());
     final SyncResult result;
+    final bool uploadDocuments;
     try {
+      uploadDocuments = await _mayUploadDocuments();
+      _cloudSync.uploadDocuments = uploadDocuments;
       result = await _cloudSync.syncSnapshot(snapshot);
     } finally {
       _syncInFlight = false;
@@ -310,8 +316,15 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
       _deletedIds = [];
       _lastSyncedAt = DateTime.now();
       await _localStorage.saveSnapshot(_buildSnapshot());
+      if (uploadDocuments) {
+        _documentsSyncedAt = _lastSyncedAt;
+        await _localStorage.setDocumentsSyncedAt(_documentsSyncedAt!);
+      }
+      _documentsWaitingForWifi =
+          !uploadDocuments && _documents.any(_isDocumentPending);
       if (_revision == revision) {
-        await _localStorage.setHasPendingSync(false);
+        // ما ينتظر الواي فاي يبقى في الطابور
+        await _localStorage.setHasPendingSync(_documentsWaitingForWifi);
       }
       await _localStorage.setLastSyncedAt(_lastSyncedAt!);
       for (final book in removedElsewhere) {

@@ -1,3 +1,5 @@
+import 'embeds.dart';
+
 /// مقاسات الصفحة بوحدة النقطة (1/72 بوصة)
 enum PageSizeKind {
   a4('A4', 595, 842),
@@ -21,6 +23,10 @@ class PageSetup {
     this.footer = '',
     this.pageNumbers = true,
     this.hideOnFirstPage = false,
+    this.spacingBefore = 0,
+    this.firstLineIndent = 0,
+    this.numberHeadings = false,
+    this.headingColors = const ['', '', ''],
   });
 
   static const double minMargin = 24;
@@ -35,6 +41,12 @@ class PageSetup {
   final String footer;
   final bool pageNumbers;
   final bool hideOnFirstPage;
+  final double spacingBefore;
+  final double firstLineIndent;
+  final bool numberHeadings;
+
+  /// لون كل مستوى من العناوين (#RRGGBB)، والفارغ لون النص
+  final List<String> headingColors;
 
   double get width => landscape ? size.height : size.width;
   double get height => landscape ? size.width : size.height;
@@ -49,6 +61,10 @@ class PageSetup {
     String? footer,
     bool? pageNumbers,
     bool? hideOnFirstPage,
+    double? spacingBefore,
+    double? firstLineIndent,
+    bool? numberHeadings,
+    List<String>? headingColors,
   }) =>
       PageSetup(
         size: size ?? this.size,
@@ -60,6 +76,10 @@ class PageSetup {
         footer: footer ?? this.footer,
         pageNumbers: pageNumbers ?? this.pageNumbers,
         hideOnFirstPage: hideOnFirstPage ?? this.hideOnFirstPage,
+        spacingBefore: spacingBefore ?? this.spacingBefore,
+        firstLineIndent: firstLineIndent ?? this.firstLineIndent,
+        numberHeadings: numberHeadings ?? this.numberHeadings,
+        headingColors: headingColors ?? this.headingColors,
       );
 
   Map<String, dynamic> toJson() => {
@@ -72,6 +92,10 @@ class PageSetup {
         'footer': footer,
         'pageNumbers': pageNumbers,
         'hideOnFirstPage': hideOnFirstPage,
+        'spacingBefore': spacingBefore,
+        'firstLineIndent': firstLineIndent,
+        'numberHeadings': numberHeadings,
+        'headingColors': headingColors,
       };
 
   factory PageSetup.fromJson(Map<String, dynamic> json) => const PageSetup()
@@ -85,6 +109,13 @@ class PageSetup {
         footer: json['footer'] as String?,
         pageNumbers: json['pageNumbers'] as bool?,
         hideOnFirstPage: json['hideOnFirstPage'] as bool?,
+        spacingBefore: (json['spacingBefore'] as num?)?.toDouble(),
+        firstLineIndent: (json['firstLineIndent'] as num?)?.toDouble(),
+        numberHeadings: json['numberHeadings'] as bool?,
+        headingColors: switch (json['headingColors']) {
+          final List<dynamic> l when l.length == 3 => l.cast<String>(),
+          _ => null,
+        },
       );
 }
 
@@ -98,24 +129,30 @@ class WritingDocument {
     required this.createdAt,
     required this.updatedAt,
     this.setup = const PageSetup(),
+    this.comments = const [],
   });
 
   final String id;
   final String title;
   final List<dynamic> ops;
   final PageSetup setup;
+  final List<DocComment> comments;
   final DateTime createdAt;
   final DateTime updatedAt;
 
   String get plainText => [
-        for (final op in ops)
-          if (op is Map && op['insert'] is String) op['insert'] as String,
+        for (final op in ops.whereType<Map>())
+          if (op['insert'] case final String text)
+            text
+          else if (op['insert'] case {'table': final data})
+            TableData.parse(data).plainText,
       ].join();
 
   WritingDocument copyWith({
     String? title,
     List<dynamic>? ops,
     PageSetup? setup,
+    List<DocComment>? comments,
     DateTime? updatedAt,
   }) =>
       WritingDocument(
@@ -123,6 +160,7 @@ class WritingDocument {
         title: title ?? this.title,
         ops: ops ?? this.ops,
         setup: setup ?? this.setup,
+        comments: comments ?? this.comments,
         createdAt: createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
       );
@@ -132,6 +170,8 @@ class WritingDocument {
         'title': title,
         'ops': ops,
         'setup': setup.toJson(),
+        if (comments.isNotEmpty)
+          'comments': comments.map((c) => c.toJson()).toList(),
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
       };
@@ -149,6 +189,11 @@ class WritingDocument {
       setup: json['setup'] is Map
           ? PageSetup.fromJson(Map<String, dynamic>.from(json['setup'] as Map))
           : const PageSetup(),
+      comments: [
+        for (final c in ((json['comments'] as List<dynamic>?) ?? const [])
+            .whereType<Map>())
+          DocComment.fromJson(Map<String, dynamic>.from(c)),
+      ],
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
