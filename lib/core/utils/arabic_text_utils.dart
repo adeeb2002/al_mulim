@@ -15,6 +15,19 @@ abstract final class ArabicTextUtils {
         .trim();
   }
 
+  /// نص البحث دون تشكيل مع [origin] لموضع كل حرف منه في النص الأصلي
+  static ({String text, List<int> origin}) foldWithOffsets(String input) {
+    final text = StringBuffer();
+    final origin = <int>[];
+    for (var i = 0; i < input.length; i++) {
+      final char = input[i].replaceAll(_diacriticsPattern, '');
+      if (char.isEmpty) continue;
+      text.write(char.replaceAll(RegExp(r'[أإآٱ]'), 'ا'));
+      origin.add(i);
+    }
+    return (text: text.toString(), origin: origin);
+  }
+
   /// مطابقة بحث عربية ذكية تتجاوز اختلاف التشكيل والهمزات
   static bool matchesSearch(String source, String query) {
     if (query.trim().isEmpty) return true;

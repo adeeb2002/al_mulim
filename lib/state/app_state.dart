@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -9,6 +10,8 @@ import '../core/constants/app_constants.dart';
 import '../core/constants/quran_data.dart';
 import '../core/utils/arabic_text_utils.dart';
 import '../core/utils/date_formatter.dart';
+import '../features/writing/writing_document.dart';
+import '../features/writing/writing_features.dart';
 import '../models/book_model.dart';
 import '../models/heart_exercise_model.dart';
 import '../models/matn_session_model.dart';
@@ -21,9 +24,10 @@ import '../services/local_storage_service.dart';
 import '../services/pdf_cloud_store.dart';
 
 part 'pdf_sync.dart';
+part 'writing_state.dart';
 
 /// مدير الحالة المركزي للتطبيق مع حفظ محلي فوري ومزامنة سحابية تلقائية
-class AppState extends ChangeNotifier with PdfSync {
+class AppState extends ChangeNotifier with PdfSync, WritingState {
   AppState({
     LocalStorageService? localStorage,
     CloudSyncService? cloudSync,
@@ -155,6 +159,9 @@ class AppState extends ChangeNotifier with PdfSync {
     _calculatorUpdatedAt = snapshot.calculatorUpdatedAt;
     _heart = [...snapshot.heartExercises];
     _deletedIds = List<String>.from(snapshot.deletedIds);
+    _documents = [...snapshot.documents];
+    _disabledFeatures = _localStorage.disabledWritingFeatures.toSet();
+    _session = _localStorage.loadWritingSession();
     _readerSettings = await _localStorage.loadReaderSettings();
     _lastSyncedAt = _localStorage.lastSyncedAt;
     _autoUpload = _localStorage.pdfAutoUpload;
@@ -220,6 +227,7 @@ class AppState extends ChangeNotifier with PdfSync {
         calculatorUpdatedAt: _calculatorUpdatedAt,
         heartExercises: _heart,
         deletedIds: _deletedIds,
+        documents: _documents,
       );
 
   void _scheduleSync() {
@@ -298,6 +306,7 @@ class AppState extends ChangeNotifier with PdfSync {
       _calculatorHistory = [...merged.calculatorHistory];
       _calculatorUpdatedAt = merged.calculatorUpdatedAt;
       _heart = [...merged.heartExercises];
+      _documents = [...merged.documents];
       _deletedIds = [];
       _lastSyncedAt = DateTime.now();
       await _localStorage.saveSnapshot(_buildSnapshot());

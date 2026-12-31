@@ -15,6 +15,7 @@ import 'library/library_screen.dart';
 import 'notes/notes_screen.dart';
 import 'quran/quran_tracker_screen.dart';
 import 'tasks/tasks_screen.dart';
+import 'writing/writing_screen.dart';
 
 /// الهيكل الرئيسي للتطبيق:
 /// - شريط التاريخ العلوي (الهجري أولاً يليه الميلادي)
@@ -211,6 +212,9 @@ class _HomeShellState extends State<HomeShell>
         ),
       AppSection.calculator => const CalculatorScreen(
           key: ValueKey('section_calculator'),
+        ),
+      AppSection.writing => const WritingScreen(
+          key: ValueKey('section_writing'),
         ),
       AppSection.myBooks => const LibraryScreen(
           key: ValueKey('section_my_books'),

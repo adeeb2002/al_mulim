@@ -50,8 +50,8 @@ void main() {
       expect(AppConstants.appName, 'المُلِمُّ لِطَالِبِ العِلْمِ');
     });
 
-    test('أقسام القائمة الجانبية الثمانية والخمسة في الشريط السفلي', () {
-      expect(AppSection.values.length, 8);
+    test('أقسام القائمة الجانبية التسعة والخمسة في الشريط السفلي', () {
+      expect(AppSection.values.length, 9);
       expect(
         AppSection.bottomNavSections.map((s) => s.navTitle).toList(),
         ['المكتبة', 'متابعة القرآن', 'التكرار', 'المهام', 'الملاحظات'],
@@ -185,6 +185,10 @@ void main() {
       cloudSync: _OfflineCloudSync(),
     );
     await state.initialize();
+
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
       ChangeNotifierProvider<AppState>.value(

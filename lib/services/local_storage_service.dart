@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/writing/writing_document.dart';
 import '../models/book_model.dart';
 import '../models/heart_exercise_model.dart';
 import '../models/matn_session_model.dart';
@@ -22,6 +23,9 @@ class LocalStorageService {
   static const String _keyPdfWifiOnly = 'pdf_wifi_only';
   static const String _keyPdfDeletes = 'pdf_pending_deletes';
   static const String _keyDataFile = 'al_mulim_data_v1.json';
+
+  static const String _keyWritingSession = 'writing_session_json';
+  static const String _keyWritingOff = 'writing_disabled_features';
 
   SharedPreferences? _prefs;
   Directory? _appDir;
@@ -59,6 +63,40 @@ class LocalStorageService {
   Future<File> pdfFileFor(String bookId) async {
     await init();
     return File(p.join(_booksDir!.path, '$bookId.pdf'));
+  }
+
+  List<String> get disabledWritingFeatures =>
+      [...?_prefs?.getStringList(_keyWritingOff)];
+
+  Future<void> setDisabledWritingFeatures(List<String> names) async {
+    await init();
+    await _prefs?.setStringList(_keyWritingOff, names);
+  }
+
+  Map<String, dynamic> loadWritingSession() {
+    try {
+      final raw = _prefs?.getString(_keyWritingSession);
+      return raw == null ? {} : jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveWritingSession(Map<String, dynamic> session) async {
+    await init();
+    await _prefs?.setString(_keyWritingSession, jsonEncode(session));
+  }
+
+  /// مجلد صور المستندات. المستند يحفظ اسم الملف فقط لا المسار الكامل
+  Directory get writingDir =>
+      Directory(p.join(_appDir!.path, 'al_mulim_writing'));
+
+  Future<String> importWritingImage(String sourcePath, String id) async {
+    await init();
+    await writingDir.create(recursive: true);
+    final name = '$id${p.extension(sourcePath)}';
+    await File(sourcePath).copy(p.join(writingDir.path, name));
+    return name;
   }
 
   bool get pdfAutoUpload => _prefs?.getBool(_keyPdfAutoUpload) ?? true;
@@ -171,6 +209,7 @@ class LocalSnapshot {
     required this.deletedIds,
     this.calculatorUpdatedAt,
     this.heartExercises = const [],
+    this.documents = const [],
   });
 
   final List<BookModel> books;
@@ -180,6 +219,7 @@ class LocalSnapshot {
   final List<NoteModel> notes;
   final List<String> calculatorHistory;
   final List<HeartExerciseModel> heartExercises;
+  final List<WritingDocument> documents;
 
   /// آخر تعديل على سجل الحاسبة، ليغلب المسحُ الأحدثُ السجلَّ الأقدم في السحابة
   final DateTime? calculatorUpdatedAt;
@@ -210,6 +250,7 @@ class LocalSnapshot {
         'notes': notes.map((n) => n.toJson()).toList(),
         'calculatorHistory': calculatorHistory,
         'heartExercises': heartExercises.map((e) => e.toJson()).toList(),
+        'documents': documents.map((d) => d.toJson()).toList(),
         'calculatorUpdatedAt': calculatorUpdatedAt?.toIso8601String(),
         'deletedIds': deletedIds,
       };
@@ -249,6 +290,10 @@ class LocalSnapshot {
       heartExercises: ((json['heartExercises'] as List<dynamic>?) ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(HeartExerciseModel.fromJson)
+          .toList(),
+      documents: ((json['documents'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(WritingDocument.fromJson)
           .toList(),
       calculatorUpdatedAt:
           DateTime.tryParse(json['calculatorUpdatedAt'] as String? ?? ''),

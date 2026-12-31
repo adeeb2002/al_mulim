@@ -102,6 +102,13 @@ enum AppSection {
     activeIcon: Icons.calculate_rounded,
     inBottomNav: false,
   ),
+  writing(
+    drawerTitle: 'الكتابة',
+    navTitle: 'الكتابة',
+    icon: Icons.edit_note_outlined,
+    activeIcon: Icons.edit_note_rounded,
+    inBottomNav: false,
+  ),
   myBooks(
     drawerTitle: 'مصنفاتي (كُتبي)',
     navTitle: 'مصنفاتي',

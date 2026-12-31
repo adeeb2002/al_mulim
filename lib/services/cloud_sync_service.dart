@@ -7,6 +7,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../features/writing/writing_document.dart';
 import '../models/book_model.dart';
 import '../models/heart_exercise_model.dart';
 import '../models/matn_session_model.dart';
@@ -170,6 +171,16 @@ class CloudSyncService {
   static int _sizeOf(Map<String, dynamic> data) =>
       utf8.encode(jsonEncode(data)).length;
 
+  /// Firestore لا يقبل المصفوفات المتداخلة، فيُرفع محتوى المستند نصاً
+  static Map<String, dynamic> _documentToCloud(WritingDocument d) =>
+      d.toJson()..['ops'] = jsonEncode(d.ops);
+
+  static WritingDocument _documentFromCloud(Map<String, dynamic> data) =>
+      WritingDocument.fromJson({
+        ...data,
+        if (data['ops'] is String) 'ops': jsonDecode(data['ops'] as String),
+      });
+
   /// دمج اللقطة المحلية مع السحابية: الأحدث (updatedAt) يغلب، والحذف من أي
   /// جهاز (شواهد الحذف) يغلب على الجميع.
   @visibleForTesting
@@ -179,6 +190,7 @@ class CloudSyncService {
     Iterable<Map<String, dynamic>> remoteTasks = const [],
     Iterable<Map<String, dynamic>> remoteNotes = const [],
     Iterable<Map<String, dynamic>> remoteExercises = const [],
+    Iterable<Map<String, dynamic>> remoteDocuments = const [],
     Map<String, dynamic>? remoteState,
     Set<String> remoteDeletedIds = const {},
   }) {
@@ -226,6 +238,16 @@ class CloudSyncService {
       }
     }
 
+    final documents = {for (final d in local.documents) d.id: d};
+    for (final data in remoteDocuments) {
+      final remote = _documentFromCloud(data);
+      final existing = documents[remote.id];
+      if (existing == null || remote.updatedAt.isAfter(existing.updatedAt)) {
+        documents[remote.id] = remote;
+      }
+    }
+    documents.removeWhere((id, _) => deleted.contains(id));
+
     books.removeWhere((id, _) => deleted.contains(id));
     exercises.removeWhere((id, _) => deleted.contains(id));
     tasks.removeWhere((id, _) => deleted.contains(id));
@@ -270,6 +292,7 @@ class CloudSyncService {
       heartExercises: exercises.values.toList(),
       calculatorUpdatedAt: historyAt,
       deletedIds: const [],
+      documents: documents.values.toList(),
     );
   }
 
@@ -296,16 +319,21 @@ class CloudSyncService {
       final tasksCol = userDoc.collection('tasks');
       final notesCol = userDoc.collection('notes');
       final heartCol = userDoc.collection('heart');
+      final documentsCol = userDoc.collection('documents');
       final deletedCol = userDoc.collection('deleted');
       final stateDoc = userDoc.collection('meta').doc('state');
 
-      // 1) جلب البيانات السحابية
+      // 1) جلب البيانات السحابية. الطلب الأول من الخادم مباشرة للتأكد من
+      // الوصول الفعلي إليه، وإلا بقيت التعديلات في الانتظار
+      final remoteState = await stateDoc.get(
+        const GetOptions(source: Source.server),
+      );
       final remoteBooks = await booksCol.get();
       final remoteTasks = await tasksCol.get();
       final remoteNotes = await notesCol.get();
       final remoteHeart = await heartCol.get();
       final remoteDeleted = await deletedCol.get();
-      final remoteState = await stateDoc.get();
+      final remoteDocuments = await documentsCol.get();
 
       // 2) الدمج
       final merged = mergeSnapshots(
@@ -315,6 +343,7 @@ class CloudSyncService {
         remoteNotes: remoteNotes.docs.map((d) => d.data()),
         remoteExercises: remoteHeart.docs.map((d) => d.data()),
         remoteState: remoteState.data(),
+        remoteDocuments: remoteDocuments.docs.map((d) => d.data()),
         remoteDeletedIds: remoteDeleted.docs.map((d) => d.id).toSet(),
       );
 
@@ -345,7 +374,7 @@ class CloudSyncService {
       final deletedAt = DateTime.now().toIso8601String();
       for (final id in local.deletedIds.toSet()) {
         await put(deletedCol.doc(id), {'deletedAt': deletedAt});
-        for (final col in [booksCol, tasksCol, notesCol, heartCol]) {
+        for (final col in [booksCol, tasksCol, notesCol, heartCol, documentsCol]) {
           await reserve(0);
           batch.delete(col.doc(id));
         }
@@ -367,6 +396,16 @@ class CloudSyncService {
       for (final exercise in merged.heartExercises) {
         await put(heartCol.doc(exercise.id), exercise.toJson());
       }
+      for (final document in merged.documents) {
+        final data = _documentToCloud(document);
+        if (_sizeOf(data) > _maxDocBytes) {
+          tooLarge.add(document.title);
+          continue;
+        }
+        // استبدال كامل لا دمج، ليصل محتوى المستند كما هو
+        await reserve(_sizeOf(data));
+        batch.set(documentsCol.doc(document.id), data);
+      }
       await put(stateDoc, {
         'quranState': merged.quranState.toJson(),
         'counterState': merged.counterState.toJson(),
@@ -382,7 +421,7 @@ class CloudSyncService {
         status: SyncStatus.synced,
         message: tooLarge.isEmpty
             ? 'تمت المزامنة السحابية بنجاح.'
-            : 'تمت المزامنة، عدا كتب أكبر من حد السحابة وهي محفوظة على هذا الجهاز فقط: ${tooLarge.join('، ')}',
+            : 'تمت المزامنة، عدا ملفات أكبر من حد السحابة وهي محفوظة على هذا الجهاز فقط: ${tooLarge.join('، ')}',
         mergedSnapshot: merged,
       );
     } catch (_) {
