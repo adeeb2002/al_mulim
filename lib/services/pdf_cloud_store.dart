@@ -86,13 +86,13 @@ class PdfCloudStore {
       throw PdfTransferException(
         switch (e.code) {
           'unauthorized' || 'unauthenticated' =>
-            'رفضت السحابة الطلب. تحقق من قواعد التخزين وتسجيل الدخول.',
+            'رفضت السحابة الطلب. سجّل الدخول من جديد ثم أعد المحاولة.',
           'quota-exceeded' => 'امتلأت حصة التخزين السحابي.',
           'object-not-found' => 'الملف غير موجود في السحابة.',
           'bucket-not-found' || 'project-not-found' =>
-            'التخزين السحابي غير مفعّل في مشروع Firebase.',
+            'التخزين السحابي غير متاح حالياً. حاول مرة أخرى لاحقاً.',
           'retry-limit-exceeded' => 'انقطع الاتصال أثناء النقل.',
-          _ => 'تعذّر نقل الملف (${e.code}). تأكد من تفعيل التخزين والاتصال.',
+          _ => 'تعذّر نقل الملف. تأكد من الاتصال بالإنترنت ثم أعد المحاولة.',
         },
         notFound: e.code == 'object-not-found',
       );
