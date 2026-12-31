@@ -434,7 +434,11 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
     _books[index] = current.copyWith(
       title: title.trim().isEmpty ? current.title : title.trim(),
       author: author?.trim() ?? current.author,
-      category: category?.trim() ?? current.category,
+      category: switch (category?.trim()) {
+        null => current.category,
+        '' => 'عام',
+        final value => value,
+      },
       textContent: preserved,
       totalPages: pagesCount,
       lastPage: current.lastPage.clamp(1, pagesCount),
@@ -528,6 +532,39 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
           (_user == null ? null : PdfCloudStore.pathFor(_user!.uid, id));
       if (path != null) unawaited(_queueCloudDelete(path));
     }
+  }
+
+  // ============== ورد الكتاب ==============
+
+  Future<void> setBookWird(String id, {required int pages, required int from}) =>
+      _changeBook(id, (b) {
+        // عدد صفحات PDF لا يُعرف قبل أول فتح
+        final last = b.totalPages > 1 ? b.totalPages : 100000;
+        return b.copyWith(
+          wirdPages: pages.clamp(1, 1000),
+          wirdFrom: from.clamp(1, last),
+        );
+      });
+
+  Future<void> advanceBookWird(String id) => _changeBook(id, (b) {
+        final range = b.wirdRange;
+        if (range == null) return b;
+        final last = b.totalPages > 1 ? b.totalPages : 100000;
+        return b.copyWith(wirdFrom: (range.$2 + 1).clamp(1, last));
+      });
+
+  Future<void> clearBookWird(String id) =>
+      _changeBook(id, (b) => b.copyWith(clearWird: true));
+
+  Future<void> _changeBook(
+    String id,
+    BookModel Function(BookModel) change,
+  ) async {
+    final index = _books.indexWhere((b) => b.id == id);
+    if (index == -1) return;
+    _books[index] = change(_books[index])
+        .copyWith(updatedAt: DateTime.now(), cloudSynced: false);
+    await _persistAndScheduleSync();
   }
 
   // ============== متابعة القرآن الكريم ==============
@@ -739,8 +776,68 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
 
   // ============== عداد تكرار المتون ==============
 
-  Future<void> updateMatnText(String text) async {
+  File matnFile(String name) => _localStorage.matnFile(name);
+
+  Future<void> addMatnWird({
+    required String text,
+    String? sourcePath,
+    bool isPdf = false,
+  }) async {
+    final id = _uuid.v4();
+    final attachment = sourcePath == null
+        ? null
+        : await _localStorage.importMatnAttachment(sourcePath, id);
+    final wirds = _counterState.wirds;
+    final wird = MatnWird(
+      id: id,
+      number: wirds.isEmpty ? 1 : wirds.last.number + 1,
+      text: ArabicTextUtils.preserveTashkeelText(text).trim(),
+      createdAt: DateTime.now(),
+      attachment: attachment,
+      isPdf: isPdf,
+    );
+    _counterState = _counterState.copyWith(wirds: [...wirds, wird]);
+    await selectMatnWird(id);
+  }
+
+  /// يبدأ العدّ لهذا الورد من الصفر
+  Future<void> selectMatnWird(String id) async {
+    final wird = _counterState.wirds.where((w) => w.id == id).firstOrNull;
+    if (wird == null) return;
     _counterState = _counterState.copyWith(
+      activeWirdId: id,
+      matnText: wird.text.isEmpty ? 'الورد ${wird.number}' : wird.text,
+      currentCount:
+          _counterState.activeWirdId == id ? _counterState.currentCount : 0,
+      updatedAt: DateTime.now(),
+    );
+    await _persistAndScheduleSync();
+  }
+
+  Future<void> setMatnReviewAll(bool value) async {
+    _counterState =
+        _counterState.copyWith(reviewAll: value, updatedAt: DateTime.now());
+    await _persistAndScheduleSync();
+  }
+
+  Future<void> deleteMatnWird(String id) async {
+    final wird = _counterState.wirds.where((w) => w.id == id).firstOrNull;
+    if (wird == null) return;
+    _counterState = _counterState.copyWith(
+      wirds: _counterState.wirds.where((w) => w.id != id).toList(),
+      clearActiveWird: _counterState.activeWirdId == id,
+      updatedAt: DateTime.now(),
+    );
+    await _persistAndScheduleSync();
+    if (wird.attachment != null) {
+      await _localStorage.deletePdfFile(matnFile(wird.attachment!).path);
+    }
+  }
+
+  Future<void> updateMatnText(String text) async {
+    // كتابة متن آخر يدوياً تفصل العدّاد عن الورد المحدد
+    _counterState = _counterState.copyWith(
+      clearActiveWird: true,
       matnText: ArabicTextUtils.preserveTashkeelText(text),
       updatedAt: DateTime.now(),
     );
@@ -781,6 +878,14 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
       _counterState = _counterState.copyWith(
         currentCount: 0,
         sessions: [session, ..._counterState.sessions].take(120).toList(),
+        wirds: [
+          for (final w in _counterState.wirds)
+            w.id == _counterState.activeWirdId
+                ? w.addRepetition(
+                    (at: session.completedAt, count: session.targetCount),
+                  )
+                : w,
+        ],
         updatedAt: DateTime.now(),
       );
       await _persistAndScheduleSync();

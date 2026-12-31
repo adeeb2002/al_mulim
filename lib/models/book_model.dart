@@ -27,6 +27,8 @@ class BookModel {
     this.readOffset,
     this.cloudPath,
     this.fileSize,
+    this.wirdPages,
+    this.wirdFrom,
   });
 
   final String id;
@@ -61,6 +63,17 @@ class BookModel {
   /// حجم ملف PDF بالبايت
   final int? fileSize;
 
+  /// ورد الكتاب: عدد صفحاته، وأول صفحة في الورد الحالي
+  final int? wirdPages;
+  final int? wirdFrom;
+
+  (int, int)? get wirdRange {
+    final from = wirdFrom, pages = wirdPages;
+    if (from == null || pages == null) return null;
+    final end = from + pages - 1;
+    return (from, totalPages > 1 && end > totalPages ? totalPages : end);
+  }
+
   Color get coverColor => Color(coverColorValue);
 
   double get progress {
@@ -89,6 +102,9 @@ class BookModel {
     int? readOffset,
     String? cloudPath,
     int? fileSize,
+    int? wirdPages,
+    int? wirdFrom,
+    bool clearWird = false,
     bool clearPdfPath = false,
   }) {
     return BookModel(
@@ -111,6 +127,8 @@ class BookModel {
       readOffset: readOffset ?? this.readOffset,
       cloudPath: cloudPath ?? this.cloudPath,
       fileSize: fileSize ?? this.fileSize,
+      wirdPages: clearWird ? null : wirdPages ?? this.wirdPages,
+      wirdFrom: clearWird ? null : wirdFrom ?? this.wirdFrom,
     );
   }
 
@@ -129,6 +147,8 @@ class BookModel {
         'readOffset': readOffset,
         'cloudPath': cloudPath,
         'fileSize': fileSize,
+        'wirdPages': wirdPages,
+        'wirdFrom': wirdFrom,
         'totalPages': totalPages,
         'isFavorite': isFavorite,
         'isFinished': isFinished,
@@ -160,6 +180,8 @@ class BookModel {
       readOffset: (json['readOffset'] as num?)?.toInt(),
       cloudPath: json['cloudPath'] as String?,
       fileSize: (json['fileSize'] as num?)?.toInt(),
+      wirdPages: (json['wirdPages'] as num?)?.toInt(),
+      wirdFrom: (json['wirdFrom'] as num?)?.toInt(),
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??

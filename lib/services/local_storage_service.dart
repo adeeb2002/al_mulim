@@ -99,6 +99,17 @@ class LocalStorageService {
     return name;
   }
 
+  File matnFile(String name) =>
+      File(p.join(_appDir!.path, 'al_mulim_matn', p.basename(name)));
+
+  Future<String> importMatnAttachment(String sourcePath, String id) async {
+    await init();
+    final name = '$id${p.extension(sourcePath)}';
+    await matnFile(name).parent.create(recursive: true);
+    await File(sourcePath).copy(matnFile(name).path);
+    return name;
+  }
+
   bool get pdfAutoUpload => _prefs?.getBool(_keyPdfAutoUpload) ?? true;
   bool get pdfWifiOnly => _prefs?.getBool(_keyPdfWifiOnly) ?? true;
 

@@ -16,9 +16,12 @@ import 'text_book_editor_screen.dart';
 /// يدعم كامل مزايا القارئ: ملء الشاشة، النقر لإخفاء/إظهار الأشرطة، تدوير أفقي،
 /// شريط تنقل سريع، حفظ آخر صفحة تلقائياً، والعودة للمكتبة بزر الرجوع.
 class TextBookReaderScreen extends StatefulWidget {
-  const TextBookReaderScreen({super.key, required this.bookId});
+  const TextBookReaderScreen({super.key, required this.bookId, this.initialPage});
 
   final String bookId;
+
+  /// لفتح الكتاب على صفحة بعينها (ورد الكتاب) بدل آخر موضع
+  final int? initialPage;
 
   @override
   State<TextBookReaderScreen> createState() => _TextBookReaderScreenState();
@@ -242,6 +245,10 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
         '$charsPerPage-${settings.horizontalScroll}-${book.textContent?.hashCode}';
     if (_layoutKey != layoutKey) {
       _layoutKey = layoutKey;
+      final requested = widget.initialPage;
+      if (requested != null) {
+        _anchor ??= _pageStarts[requested.clamp(1, _totalPages) - 1];
+      }
       _anchor ??= book.readOffset ??
           _pageStarts[book.lastPage.clamp(1, _totalPages) - 1];
       _currentPage = ArabicTextUtils.pageForOffset(_pageStarts, _anchor!);

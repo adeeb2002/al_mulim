@@ -5,6 +5,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/utils/arabic_text_utils.dart';
 import '../../models/book_model.dart';
 import '../../state/app_state.dart';
+import '../../widgets/arts_field.dart';
 import '../../widgets/tashkeel_text_field.dart';
 
 /// محرر إضافة/تعديل كتاب نصي أو مصنف (يدعم العربية والتشكيل الكامل عند النسخ واللصق)
@@ -39,10 +40,7 @@ class _TextBookEditorScreenState extends State<TextBookEditorScreen> {
       text: b?.author ??
           (widget.collection == BookCollection.myBooks ? 'مؤلَّفي' : ''),
     );
-    _categoryController = TextEditingController(
-      text: b?.category ??
-          (widget.collection == BookCollection.myBooks ? 'مصنفاتي' : 'متون وفوائد'),
-    );
+    _categoryController = TextEditingController(text: b?.category ?? '');
     _contentController = TextEditingController(text: b?.textContent ?? '');
     _selectedColor = b?.coverColorValue ??
         AppConstants.bookCoverPalette.first.toARGB32();
@@ -154,13 +152,7 @@ class _TextBookEditorScreenState extends State<TextBookEditorScreen> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: TashkeelTextField(
-                    controller: _categoryController,
-                    labelText: 'التصنيف',
-                    hintText: 'فقه، عقيدة...',
-                    fontSize: 15,
-                    lineHeight: 1.65,
-                  ),
+                  child: ArtsField(controller: _categoryController),
                 ),
               ],
             ),

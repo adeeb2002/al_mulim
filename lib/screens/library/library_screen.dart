@@ -12,10 +12,12 @@ import '../../core/utils/arabic_text_utils.dart';
 import '../../core/utils/docx_parser.dart';
 import '../../models/book_model.dart';
 import '../../state/app_state.dart';
+import '../../widgets/arts_field.dart';
 import '../../widgets/bookshelf_view.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/pdf_cloud_widgets.dart';
 import '../../widgets/tashkeel_text_field.dart';
+import 'book_wird_dialog.dart';
 import 'pdf_reader_screen.dart';
 import 'text_book_editor_screen.dart';
 import 'text_book_reader_screen.dart';
@@ -78,9 +80,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   ) async {
     final titleController = TextEditingController(text: defaultTitle);
     final authorController = TextEditingController();
-    final categoryController = TextEditingController(
-      text: widget.collection == BookCollection.myBooks ? 'مصنفاتي' : 'عام',
-    );
+    final categoryController = TextEditingController();
 
     return showDialog<({String title, String author, String category})>(
       context: context,
@@ -106,12 +106,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   lineHeight: 1.6,
                 ),
                 const SizedBox(height: 10),
-                TashkeelTextField(
-                  controller: categoryController,
-                  labelText: 'التصنيف',
-                  fontSize: 15,
-                  lineHeight: 1.6,
-                ),
+                ArtsField(controller: categoryController),
               ],
             ),
           ),
@@ -363,6 +358,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 onTap: () {
                   Navigator.pop(ctx);
                   _openBook(book);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.event_repeat_rounded),
+                title: const Text('ورد الكتاب'),
+                subtitle: book.wirdRange == null
+                    ? null
+                    : Text(
+                        'من ص ${book.wirdRange!.$1} إلى ص ${book.wirdRange!.$2}',
+                      ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showBookWirdDialog(context, appState, book);
                 },
               ),
               ListTile(

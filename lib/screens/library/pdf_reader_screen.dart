@@ -22,9 +22,12 @@ import 'reader_settings_sheet.dart';
 /// - حفظ آخر صفحة تلقائياً والعودة إليها مباشرة عند الفتح مجدداً
 /// - زر الرجوع يعود إلى واجهة المكتبة ولا يغلق التطبيق
 class PdfReaderScreen extends StatefulWidget {
-  const PdfReaderScreen({super.key, required this.bookId});
+  const PdfReaderScreen({super.key, required this.bookId, this.initialPage});
 
   final String bookId;
+
+  /// لفتح الكتاب على صفحة بعينها (ورد الكتاب) بدل آخر موضع
+  final int? initialPage;
 
   @override
   State<PdfReaderScreen> createState() => _PdfReaderScreenState();
@@ -227,7 +230,9 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
 
     if (!_initializedFromBook) {
       _initializedFromBook = true;
-      _currentPage = book.lastPage.clamp(1, math.max(1, book.totalPages));
+      // قبل أول فتح لا يُعرف عدد الصفحات، ويُضبط الحد عند جاهزية العارض
+      _currentPage = widget.initialPage ??
+          book.lastPage.clamp(1, math.max(1, book.totalPages));
       _totalPages = math.max(1, book.totalPages);
     }
 

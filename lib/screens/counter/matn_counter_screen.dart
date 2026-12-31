@@ -10,6 +10,7 @@ import '../../services/screen_service.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../state/app_state.dart';
 import '../../widgets/tashkeel_text_field.dart';
+import 'matn_wirds_section.dart';
 
 /// قسم عداد تكرار المتون بأسلوب السبحة الإلكترونية:
 /// - إدخال اسم/نص المتن وتحديد عدد مرات التكرار المستهدف يدوياً
@@ -309,6 +310,13 @@ class _MatnCounterScreenState extends State<MatnCounterScreen> {
             icon: const Icon(Icons.refresh_rounded, size: 20),
             label: const Text('تصفير العداد يدوياً'),
           ),
+        ),
+
+        const SizedBox(height: 16),
+        MatnWirdsSection(
+          appState: appState,
+          onSelected: () =>
+              _matnController.text = appState.counterState.matnText,
         ),
 
         const SizedBox(height: 24),
