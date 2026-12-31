@@ -4,7 +4,6 @@ import 'package:al_mulim/core/constants/quran_data.dart';
 import 'package:al_mulim/core/utils/arabic_text_utils.dart';
 import 'package:al_mulim/models/book_model.dart';
 import 'package:al_mulim/models/note_model.dart';
-import 'package:al_mulim/models/quran_wird_model.dart';
 import 'package:al_mulim/services/cloud_sync_service.dart';
 import 'package:al_mulim/services/local_storage_service.dart';
 import 'package:al_mulim/state/app_state.dart';
@@ -122,29 +121,10 @@ void main() {
     }
   });
 
-  test('ورد الآيات: الصفحة الصحيحة واتجاه الناس إلى الفاتحة', () async {
+  test('تحديد الموضع بالآية يضبط الصفحة الصحيحة', () async {
     final state = await start();
-    await state.updateQuranConfig(
-      unit: WirdUnit.ayahs,
-      dailyTarget: 10,
-      currentSurah: 2,
-      currentAyah: 200,
-    );
-    await state.completeDailyQuranWird();
-    expect(state.quranState.currentAyah, 210);
+    await state.updateQuranConfig(currentSurah: 2, currentAyah: 210);
     expect(state.quranState.currentPage, 32);
-
-    // من الناس: 6 آيات من الناس ثم آيتان من أول الفلق
-    await state.updateQuranConfig(
-      direction: QuranDirection.fromNasToFatiha,
-      dailyTarget: 8,
-      currentSurah: 114,
-      currentAyah: 1,
-    );
-    final message = await state.completeDailyQuranWird();
-    expect(message, contains('(1)'));
-    expect(state.quranState.currentSurah, 113);
-    expect(state.quranState.currentAyah, 3);
   });
 
   test('موضع الكتاب النصي ثابت مهما تغيّر التقسيم', () {

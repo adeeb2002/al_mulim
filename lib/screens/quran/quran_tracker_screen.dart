@@ -332,7 +332,7 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'الورد القادم:',
+                      'ورد اليوم:',
                       style: TextStyle(
                         fontFamily: AppConstants.fontFamily,
                         fontSize: 12,
@@ -361,22 +361,6 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
                       ),
                     ],
                   ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton.icon(
-                onPressed: () async {
-                  HapticFeedback.mediumImpact();
-                  final msg = await appState.completeDailyQuranWird();
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(msg)),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.check_circle_outline_rounded),
-                label: Text(
-                  'تسجيل إتمام ورد اليوم (${q.dailyTarget} ${q.unit.pluralLabel})',
                 ),
               ),
             ],
@@ -411,7 +395,11 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
                                 dir == QuranDirection.fromFatihaToNas;
                             appState.updateQuranConfig(
                               direction: dir,
-                              currentSurah: q.logs.isEmpty
+                              currentSurah: q.logs.isEmpty &&
+                                      q.currentAyah == 1 &&
+                                      (q.currentSurah == 1 ||
+                                          q.currentSurah ==
+                                              QuranData.totalSurahs)
                                   ? (isForward ? 1 : QuranData.totalSurahs)
                                   : null,
                             );
@@ -544,75 +532,62 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
           ),
         ),
 
-        const SizedBox(height: 18),
+        if (q.logs.isNotEmpty) ...[
+          const SizedBox(height: 18),
 
-        // سجل الأوراد المنجزة
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'سجل الأوراد (${q.logs.length})',
-              style: const TextStyle(
-                fontFamily: AppConstants.fontFamily,
-                fontSize: 15.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (q.logs.isNotEmpty)
-              TextButton(
-                onPressed: () async {
-                  final ok = await confirmAction(
-                    context,
-                    title: 'مسح سجل الأوراد',
-                    message:
-                        'سيُحذف سجل الأوراد المنجزة. موضع قراءتك لن يتغير.',
-                  );
-                  if (ok) await appState.clearQuranLogs();
-                },
-                child: const Text('مسح السجل'),
-              ),
-          ],
-        ),
-        if (q.logs.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text(
-              'لم يُسجَّل ورد بعد. ابدأ بإتمام وردك الأول أعلاه.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: AppConstants.fontFamily,
-                fontSize: 13.5,
-                color: AppConstants.mutedInkColor,
-              ),
-            ),
-          )
-        else
-          for (final log in q.logs.take(15))
-            Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                leading: const Icon(
-                  Icons.check_circle_rounded,
-                  color: AppConstants.primaryColor,
+          // سجل الأوراد المنجزة
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'سجل الأوراد (${q.logs.length})',
+                style: const TextStyle(
+                  fontFamily: AppConstants.fontFamily,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
                 ),
-                title: Text(
-                  log.summary,
-                  style: const TextStyle(
-                    fontFamily: AppConstants.fontFamily,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
+              ),
+                TextButton(
+                  onPressed: () async {
+                    final ok = await confirmAction(
+                      context,
+                      title: 'مسح سجل الأوراد',
+                      message:
+                          'سيُحذف سجل الأوراد المنجزة. موضع قراءتك لن يتغير.',
+                    );
+                    if (ok) await appState.clearQuranLogs();
+                  },
+                  child: const Text('مسح السجل'),
+                ),
+            ],
+          ),
+            for (final log in q.logs.take(15))
+              Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.history_rounded,
+                    color: AppConstants.primaryColor,
                   ),
-                ),
-                subtitle: Text(
-                  '${log.direction.label} • ${DateFormatter.formatDateTimeShort(log.completedAt)}',
-                  style: const TextStyle(
-                    fontFamily: AppConstants.fontFamily,
-                    fontSize: 11.5,
-                    color: AppConstants.mutedInkColor,
+                  title: Text(
+                    log.summary,
+                    style: const TextStyle(
+                      fontFamily: AppConstants.fontFamily,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    '${log.direction.label} • ${DateFormatter.formatDateTimeShort(log.completedAt)}',
+                    style: const TextStyle(
+                      fontFamily: AppConstants.fontFamily,
+                      fontSize: 11.5,
+                      color: AppConstants.mutedInkColor,
+                    ),
                   ),
                 ),
               ),
-            ),
+        ],
       ],
     );
   }

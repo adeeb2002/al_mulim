@@ -104,16 +104,15 @@ void main() {
         dailyTarget: 5,
         currentPage: 1,
       );
-      await state.completeDailyQuranWird();
-      expect(state.quranState.currentPage, 6);
+      expect(state.quranState.currentPage, 1);
 
       // من الناس إلى الفاتحة
       await state.updateQuranConfig(
         direction: QuranDirection.fromNasToFatiha,
         currentPage: 604,
       );
-      await state.completeDailyQuranWird();
-      expect(state.quranState.currentPage, 599);
+      expect(state.quranState.currentPage, 604);
+      expect(state.quranState.currentSurah, 112);
     });
 
     test('عداد التكرار يصفر تلقائياً ويحفظ الجلسة عند بلوغ الهدف', () async {
