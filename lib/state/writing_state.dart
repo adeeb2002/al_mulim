@@ -78,9 +78,11 @@ mixin WritingState on ChangeNotifier {
     return _documentsWaitingForWifi ? 'بانتظار الواي فاي' : 'بانتظار المزامنة';
   }
 
-  bool _isDocumentPending(WritingDocument doc) {
+  bool _isDocumentPending(WritingDocument doc) => _isPending(doc.updatedAt);
+
+  bool _isPending(DateTime updatedAt) {
     final synced = _documentsSyncedAt;
-    return synced == null || doc.updatedAt.isAfter(synced);
+    return synced == null || updatedAt.isAfter(synced);
   }
 
   // ============== المزامنة عبر الواي فاي فقط ==============
@@ -149,7 +151,7 @@ mixin WritingState on ChangeNotifier {
   }) {
     final docs = Map<String, dynamic>.from(_session['docs'] as Map? ?? {});
     if (documentId != null && position != null) docs[documentId] = position;
-    _session = {'open': openId, 'docs': docs};
+    _session = {..._session, 'open': openId, 'docs': docs};
     return _self._localStorage.saveWritingSession(_session);
   }
 }

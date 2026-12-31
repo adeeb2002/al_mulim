@@ -15,18 +15,50 @@ import '../../features/writing/writing_document.dart';
 import '../../features/writing/writing_features.dart';
 import '../../state/app_state.dart';
 import '../../widgets/confirm_dialog.dart';
+import '../design/design_list_screen.dart';
 import 'document_editor_screen.dart';
 import 'export_document.dart';
 
-/// قسم «الكتابة»: قائمة المستندات، ويعيد فتح ما كان مفتوحاً عند الإغلاق
-class WritingScreen extends StatefulWidget {
+/// قسم «الكتابة»: تبويبا «المستندات» و«التصميم»
+class WritingScreen extends StatelessWidget {
   const WritingScreen({super.key});
 
   @override
-  State<WritingScreen> createState() => _WritingScreenState();
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final enabled = app.hasFeature(WritingFeature.design);
+    final design = enabled && app.designTabOpen;
+    return Column(
+      children: [
+        if (enabled)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('المستندات')),
+                ButtonSegment(value: true, label: Text('التصميم')),
+              ],
+              selected: {design},
+              onSelectionChanged: (v) => app.setDesignTab(v.first),
+            ),
+          ),
+        Expanded(
+          child: design ? const DesignListScreen() : const DocumentListScreen(),
+        ),
+      ],
+    );
+  }
 }
 
-class _WritingScreenState extends State<WritingScreen> {
+/// قائمة المستندات، ويعيد فتح ما كان مفتوحاً عند الإغلاق
+class DocumentListScreen extends StatefulWidget {
+  const DocumentListScreen({super.key});
+
+  @override
+  State<DocumentListScreen> createState() => _DocumentListScreenState();
+}
+
+class _DocumentListScreenState extends State<DocumentListScreen> {
   @override
   void initState() {
     super.initState();

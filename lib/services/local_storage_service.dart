@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/design/design_project.dart';
 import '../features/writing/writing_document.dart';
 import '../models/book_model.dart';
 import '../models/heart_exercise_model.dart';
@@ -29,6 +30,8 @@ class LocalStorageService {
 
   static const String _keyDocsWifiOnly = 'writing_wifi_only';
   static const String _keyDocsSyncedAt = 'writing_synced_at';
+
+  static const String _keyDesignKit = 'design_kit_json';
 
   SharedPreferences? _prefs;
   Directory? _appDir;
@@ -111,6 +114,21 @@ class LocalStorageService {
     await matnFile(name).parent.create(recursive: true);
     await File(sourcePath).copy(matnFile(name).path);
     return name;
+  }
+
+  /// الهوية البصرية وأنماط النصوص المحفوظة
+  Map<String, dynamic> loadDesignKit() {
+    try {
+      final raw = _prefs?.getString(_keyDesignKit);
+      return raw == null ? {} : jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveDesignKit(Map<String, dynamic> kit) async {
+    await init();
+    await _prefs?.setString(_keyDesignKit, jsonEncode(kit));
   }
 
   bool get documentsWifiOnly => _prefs?.getBool(_keyDocsWifiOnly) ?? false;
@@ -239,6 +257,7 @@ class LocalSnapshot {
     this.calculatorUpdatedAt,
     this.heartExercises = const [],
     this.documents = const [],
+    this.designs = const [],
   });
 
   final List<BookModel> books;
@@ -249,6 +268,7 @@ class LocalSnapshot {
   final List<String> calculatorHistory;
   final List<HeartExerciseModel> heartExercises;
   final List<WritingDocument> documents;
+  final List<DesignProject> designs;
 
   /// آخر تعديل على سجل الحاسبة، ليغلب المسحُ الأحدثُ السجلَّ الأقدم في السحابة
   final DateTime? calculatorUpdatedAt;
@@ -280,6 +300,7 @@ class LocalSnapshot {
         'calculatorHistory': calculatorHistory,
         'heartExercises': heartExercises.map((e) => e.toJson()).toList(),
         'documents': documents.map((d) => d.toJson()).toList(),
+        'designs': designs.map((d) => d.toJson()).toList(),
         'calculatorUpdatedAt': calculatorUpdatedAt?.toIso8601String(),
         'deletedIds': deletedIds,
       };
@@ -326,6 +347,10 @@ class LocalSnapshot {
           .toList(),
       calculatorUpdatedAt:
           DateTime.tryParse(json['calculatorUpdatedAt'] as String? ?? ''),
+      designs: ((json['designs'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(DesignProject.fromJson)
+          .toList(),
       deletedIds: rawDeleted.whereType<String>().toList(),
     );
   }

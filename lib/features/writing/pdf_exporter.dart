@@ -20,7 +20,7 @@ enum PdfQuality {
 }
 
 typedef _Raw = ({Uint8List rgba, int width, int height});
-typedef _Page = ({
+typedef PdfPageData = ({
   Uint8List jpeg,
   List<(List<double>, String)> links,
   List<(String, double)> anchors,
@@ -36,8 +36,8 @@ Uint8List _toJpeg(_Raw raw) => img.encodeJpg(
       quality: 92,
     );
 
-Future<Uint8List> _assemble(
-  ({List<_Page> pages, double width, double height, String title}) data,
+Future<Uint8List> assemblePdf(
+  ({List<PdfPageData> pages, double width, double height, String title}) data,
 ) {
   final pdf = pw.Document(title: data.title);
   final anchors = {
@@ -103,7 +103,7 @@ Future<Uint8List> exportPdf(
 }) async {
   final layout = await PageLayout.build(doc, imagesDir);
   try {
-    final pages = <_Page>[];
+    final pages = <PdfPageData>[];
     for (var i = 0; i < layout.pages.length; i++) {
       final image = await layout.rasterize(i, quality.ratio);
       final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
@@ -123,7 +123,7 @@ Future<Uint8List> exportPdf(
       ));
       onProgress?.call(i + 1, layout.pages.length);
     }
-    return await compute(_assemble, (
+    return await compute(assemblePdf, (
       pages: pages,
       width: layout.setup.width,
       height: layout.setup.height,

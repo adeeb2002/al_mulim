@@ -85,12 +85,16 @@ class PageLayout {
 
   static Future<PageLayout> build(
     WritingDocument doc,
-    Directory imagesDir,
-  ) async {
-    final setup = doc.setup;
+    Directory imagesDir, {
+    // إطار نص في قسم التصميم: بمقاسه ودون هوامش ولا رأس ولا تذييل
+    Size? box,
+  }) async {
+    final setup = box == null
+        ? doc.setup
+        : const PageSetup(margin: 0, pageNumbers: false);
     final margin = setup.margin;
-    final width = setup.width - margin * 2;
-    final bottom = setup.height - margin;
+    final width = box?.width ?? setup.width - margin * 2;
+    final bottom = box?.height ?? setup.height - margin;
     final pages = [RenderedPage()];
     final disposables = <void Function()>[];
     var y = margin;
@@ -129,6 +133,8 @@ class PageLayout {
             pages,
             disposables,
             y,
+            width,
+            bottom,
           );
         } else if (embed['image'] is String) {
           final ref = ImageRef.parse(embed['image']);
@@ -306,7 +312,7 @@ class PageLayout {
       y = sliceY + (lineTop - sliceTop) + setup.paragraphSpacing;
     }
 
-    _addHeaderAndFooter(setup, pages, disposables);
+    if (box == null) _addHeaderAndFooter(setup, pages, disposables);
     return PageLayout._(setup, pages, disposables);
   }
 
@@ -317,12 +323,12 @@ class PageLayout {
     List<RenderedPage> pages,
     List<void Function()> disposables,
     double y,
+    double width,
+    double bottom,
   ) {
     const padding = 6.0;
     final margin = setup.margin;
-    final width = setup.width - margin * 2;
     final columnWidth = width / table.columns;
-    final bottom = setup.height - margin;
     for (final row in table.rows) {
       final cells = [
         for (final cell in row)

@@ -10,6 +10,8 @@ import '../core/constants/app_constants.dart';
 import '../core/constants/quran_data.dart';
 import '../core/utils/arabic_text_utils.dart';
 import '../core/utils/date_formatter.dart';
+import '../features/design/design_project.dart';
+import '../features/design/design_templates.dart';
 import '../features/writing/embeds.dart';
 import '../features/writing/writing_document.dart';
 import '../features/writing/writing_features.dart';
@@ -25,10 +27,11 @@ import '../services/local_storage_service.dart';
 import '../services/pdf_cloud_store.dart';
 
 part 'pdf_sync.dart';
+part 'design_state.dart';
 part 'writing_state.dart';
 
 /// مدير الحالة المركزي للتطبيق مع حفظ محلي فوري ومزامنة سحابية تلقائية
-class AppState extends ChangeNotifier with PdfSync, WritingState {
+class AppState extends ChangeNotifier with PdfSync, WritingState, DesignState {
   AppState({
     LocalStorageService? localStorage,
     CloudSyncService? cloudSync,
@@ -161,6 +164,8 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
     _heart = [...snapshot.heartExercises];
     _deletedIds = List<String>.from(snapshot.deletedIds);
     _documents = [...snapshot.documents];
+    _designs = [...snapshot.designs];
+    _designKit = _localStorage.loadDesignKit();
     _disabledFeatures = _localStorage.disabledWritingFeatures.toSet();
     _session = _localStorage.loadWritingSession();
     _documentsWifiOnly = _localStorage.documentsWifiOnly;
@@ -231,6 +236,7 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
         heartExercises: _heart,
         deletedIds: _deletedIds,
         documents: _documents,
+        designs: _designs,
       );
 
   void _scheduleSync() {
@@ -313,6 +319,7 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
       _calculatorUpdatedAt = merged.calculatorUpdatedAt;
       _heart = [...merged.heartExercises];
       _documents = [...merged.documents];
+      _designs = [...merged.designs];
       _deletedIds = [];
       _lastSyncedAt = DateTime.now();
       await _localStorage.saveSnapshot(_buildSnapshot());
@@ -320,8 +327,9 @@ class AppState extends ChangeNotifier with PdfSync, WritingState {
         _documentsSyncedAt = _lastSyncedAt;
         await _localStorage.setDocumentsSyncedAt(_documentsSyncedAt!);
       }
-      _documentsWaitingForWifi =
-          !uploadDocuments && _documents.any(_isDocumentPending);
+      _documentsWaitingForWifi = !uploadDocuments &&
+          (_documents.any(_isDocumentPending) ||
+              _designs.any((d) => _isPending(d.updatedAt)));
       if (_revision == revision) {
         // ما ينتظر الواي فاي يبقى في الطابور
         await _localStorage.setHasPendingSync(_documentsWaitingForWifi);

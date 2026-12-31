@@ -7,6 +7,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../features/design/design_project.dart';
 import '../features/writing/writing_document.dart';
 import '../models/book_model.dart';
 import '../models/heart_exercise_model.dart';
@@ -184,6 +185,15 @@ class CloudSyncService {
         if (data['ops'] is String) 'ops': jsonDecode(data['ops'] as String),
       });
 
+  static Map<String, dynamic> _designToCloud(DesignProject d) =>
+      d.toJson()..['pages'] = jsonEncode(d.toJson()['pages']);
+
+  static DesignProject _designFromCloud(Map<String, dynamic> data) =>
+      DesignProject.fromJson({
+        ...data,
+        if (data['pages'] is String) 'pages': jsonDecode(data['pages'] as String),
+      });
+
   /// دمج اللقطة المحلية مع السحابية: الأحدث (updatedAt) يغلب، والحذف من أي
   /// جهاز (شواهد الحذف) يغلب على الجميع.
   @visibleForTesting
@@ -194,6 +204,7 @@ class CloudSyncService {
     Iterable<Map<String, dynamic>> remoteNotes = const [],
     Iterable<Map<String, dynamic>> remoteExercises = const [],
     Iterable<Map<String, dynamic>> remoteDocuments = const [],
+    Iterable<Map<String, dynamic>> remoteDesigns = const [],
     Map<String, dynamic>? remoteState,
     Set<String> remoteDeletedIds = const {},
   }) {
@@ -251,6 +262,16 @@ class CloudSyncService {
     }
     documents.removeWhere((id, _) => deleted.contains(id));
 
+    final designs = {for (final d in local.designs) d.id: d};
+    for (final data in remoteDesigns) {
+      final remote = _designFromCloud(data);
+      final existing = designs[remote.id];
+      if (existing == null || remote.updatedAt.isAfter(existing.updatedAt)) {
+        designs[remote.id] = remote;
+      }
+    }
+    designs.removeWhere((id, _) => deleted.contains(id));
+
     books.removeWhere((id, _) => deleted.contains(id));
     exercises.removeWhere((id, _) => deleted.contains(id));
     tasks.removeWhere((id, _) => deleted.contains(id));
@@ -296,6 +317,7 @@ class CloudSyncService {
       calculatorUpdatedAt: historyAt,
       deletedIds: const [],
       documents: documents.values.toList(),
+      designs: designs.values.toList(),
     );
   }
 
@@ -323,6 +345,7 @@ class CloudSyncService {
       final notesCol = userDoc.collection('notes');
       final heartCol = userDoc.collection('heart');
       final documentsCol = userDoc.collection('documents');
+      final designsCol = userDoc.collection('designs');
       final deletedCol = userDoc.collection('deleted');
       final stateDoc = userDoc.collection('meta').doc('state');
 
@@ -337,6 +360,7 @@ class CloudSyncService {
       final remoteHeart = await heartCol.get();
       final remoteDeleted = await deletedCol.get();
       final remoteDocuments = await documentsCol.get();
+      final remoteDesigns = await designsCol.get();
 
       // 2) الدمج
       final merged = mergeSnapshots(
@@ -347,6 +371,7 @@ class CloudSyncService {
         remoteExercises: remoteHeart.docs.map((d) => d.data()),
         remoteState: remoteState.data(),
         remoteDocuments: remoteDocuments.docs.map((d) => d.data()),
+        remoteDesigns: remoteDesigns.docs.map((d) => d.data()),
         remoteDeletedIds: remoteDeleted.docs.map((d) => d.id).toSet(),
       );
 
@@ -377,7 +402,14 @@ class CloudSyncService {
       final deletedAt = DateTime.now().toIso8601String();
       for (final id in local.deletedIds.toSet()) {
         await put(deletedCol.doc(id), {'deletedAt': deletedAt});
-        for (final col in [booksCol, tasksCol, notesCol, heartCol, documentsCol]) {
+        for (final col in [
+          booksCol,
+          tasksCol,
+          notesCol,
+          heartCol,
+          documentsCol,
+          designsCol,
+        ]) {
           await reserve(0);
           batch.delete(col.doc(id));
         }
@@ -408,6 +440,15 @@ class CloudSyncService {
         // استبدال كامل لا دمج، ليصل محتوى المستند كما هو
         await reserve(_sizeOf(data));
         batch.set(documentsCol.doc(document.id), data);
+      }
+      for (final design in [if (uploadDocuments) ...merged.designs]) {
+        final data = _designToCloud(design);
+        if (_sizeOf(data) > _maxDocBytes) {
+          tooLarge.add(design.title);
+          continue;
+        }
+        await reserve(_sizeOf(data));
+        batch.set(designsCol.doc(design.id), data);
       }
       await put(stateDoc, {
         'quranState': merged.quranState.toJson(),

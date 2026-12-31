@@ -23,7 +23,11 @@ enum WritingFeature {
   readMode('وضع القراءة'),
   preview('معاينة الصفحات'),
   pdfExport('تصدير PDF'),
-  fileImportExport('استيراد وتصدير الملفات');
+  fileImportExport('استيراد وتصدير الملفات'),
+  design('قسم التصميم'),
+  templates('قوالب الصفحات'),
+  snapGuides('خطوط المحاذاة الذكية'),
+  brandKit('الهوية البصرية');
 
   const WritingFeature(this.label);
   final String label;
