@@ -10,6 +10,7 @@ import '../../services/screen_service.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../state/app_state.dart';
 import '../../widgets/tashkeel_text_field.dart';
+import 'matn_plan_screen.dart';
 
 /// قسم عداد تكرار المتون بأسلوب السبحة الإلكترونية:
 /// - إدخال اسم/نص المتن وتحديد عدد مرات التكرار المستهدف يدوياً
@@ -90,6 +91,31 @@ class _MatnCounterScreenState extends State<MatnCounterScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
       children: [
+        // خطط حفظ المتون
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => showNewMatnForm(context),
+              icon: const Icon(Icons.bookmark_add_outlined, size: 19),
+              label: const Text('حفظ متن جديد'),
+            ),
+            for (final plan in appState.itemsOf('matn'))
+              ActionChip(
+                label: Text('${plan['title']}'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        MatnPlanScreen(planId: plan['id'] as String),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
         // إدخال اسم أو نص المتن + تحديد الهدف يدوياً
         Card(
           child: Padding(

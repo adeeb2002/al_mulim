@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/constants/app_constants.dart';
 import '../core/utils/date_formatter.dart';
+import '../screens/about/about_screen.dart';
 import '../services/cloud_sync_service.dart';
 import '../state/app_state.dart';
 
@@ -207,6 +208,28 @@ class _DrawerPanel extends StatelessWidget {
                       selected: appState.currentSection == section,
                       onTap: () => onSelectSection(section),
                     ),
+                  const Divider(height: 14),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(
+                      Icons.explore_outlined,
+                      size: 20,
+                      color: AppConstants.mutedInkColor,
+                    ),
+                    title: const Text(
+                      AboutScreen.title,
+                      style: TextStyle(
+                        fontFamily: AppConstants.fontFamily,
+                        fontSize: 14.5,
+                      ),
+                    ),
+                    onTap: () {
+                      onClose();
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const AboutScreen()),
+                      );
+                    },
+                  ),
                 ],
               ),
             ),

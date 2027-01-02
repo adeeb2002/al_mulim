@@ -15,6 +15,7 @@ import 'library/library_screen.dart';
 import 'notes/notes_screen.dart';
 import 'quran/quran_tracker_screen.dart';
 import 'tasks/tasks_screen.dart';
+import 'writing/writing_screen.dart';
 
 /// الهيكل الرئيسي للتطبيق:
 /// - شريط التاريخ العلوي (الهجري أولاً يليه الميلادي)
@@ -38,6 +39,13 @@ class _HomeShellState extends State<HomeShell>
       vsync: this,
       duration: const Duration(milliseconds: 260),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final appState = context.read<AppState>();
+      final settings = appState.readerSettings;
+      final book = appState.findBook(settings.lastBookId ?? '');
+      if (settings.openLastBook && book != null) openBook(context, book);
+    });
   }
 
   @override
@@ -111,7 +119,7 @@ class _HomeShellState extends State<HomeShell>
                   SyncStatus.notSignedIn => 'سجّل الدخول عبر حساب جوجل لحفظ ومزامنة بياناتك على السحابة.',
                   SyncStatus.error => appState.syncMessage ?? 'حدث خطأ أثناء المزامنة.',
                   SyncStatus.offlineLocal =>
-                    'التطبيق يعمل بالكامل محلياً (Offline-First) وجميع بياناتك محفوظة بأمان على جهازك. الكود جاهز للربط مع Firebase بمجرد إضافة ملفات الإعداد.',
+                    'المزامنة السحابية غير مفعّلة في هذه النسخة. بياناتك محفوظة بأمان على جهازك.',
                 },
                 style: const TextStyle(
                   fontFamily: AppConstants.fontFamily,
@@ -216,6 +224,9 @@ class _HomeShellState extends State<HomeShell>
           key: ValueKey('section_my_books'),
           collection: BookCollection.myBooks,
         ),
+      AppSection.writing => const WritingScreen(
+          key: ValueKey('section_writing'),
+        ),
     };
   }
 
@@ -319,6 +330,35 @@ class _HomeShellState extends State<HomeShell>
                             onTap: () => appState.setSection(section),
                           ),
                         ),
+                      // في أقصى اليسار: بقية الأقسام
+                      PopupMenuButton<AppSection>(
+                        tooltip: 'بقية الأقسام',
+                        icon: Icon(
+                          Icons.more_horiz_rounded,
+                          color: current.inBottomNav
+                              ? AppConstants.mutedInkColor
+                              : AppConstants.primaryColor,
+                        ),
+                        onSelected: appState.setSection,
+                        itemBuilder: (_) => [
+                          for (final s in const [
+                            AppSection.heart,
+                            AppSection.calculator,
+                            AppSection.myBooks,
+                            AppSection.writing,
+                          ])
+                            PopupMenuItem(
+                              value: s,
+                              child: Row(
+                                children: [
+                                  Icon(s.icon, size: 20),
+                                  const SizedBox(width: 10),
+                                  Text(s.drawerTitle),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),

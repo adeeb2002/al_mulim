@@ -27,6 +27,7 @@ class BookModel {
     this.readOffset,
     this.cloudPath,
     this.fileSize,
+    this.coverPath,
   });
 
   final String id;
@@ -61,7 +62,19 @@ class BookModel {
   /// حجم ملف PDF بالبايت
   final int? fileSize;
 
+  /// صورة غلاف من اختيار المستخدم (ملف على هذا الجهاز)
+  final String? coverPath;
+
   Color get coverColor => Color(coverColorValue);
+
+  /// قائمة الفنون المرتبطة بالكتاب (يدعم اختيار أكثر من فن مفصولة بـ «،»)
+  List<String> get categories => category
+      .split(RegExp(r'\s*[،,]\s*'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+
+  bool hasCategory(String art) => categories.contains(art.trim());
 
   double get progress {
     if (isFinished) return 1.0;
@@ -89,6 +102,7 @@ class BookModel {
     int? readOffset,
     String? cloudPath,
     int? fileSize,
+    String? coverPath,
     bool clearPdfPath = false,
   }) {
     return BookModel(
@@ -111,6 +125,7 @@ class BookModel {
       readOffset: readOffset ?? this.readOffset,
       cloudPath: cloudPath ?? this.cloudPath,
       fileSize: fileSize ?? this.fileSize,
+      coverPath: coverPath ?? this.coverPath,
     );
   }
 
@@ -122,7 +137,11 @@ class BookModel {
         'category': category,
         'type': type.name,
         'collection': collection.name,
-        if (includeLocalPath) 'pdfPath': pdfPath,
+        if (includeLocalPath) ...{
+          'pdfPath': pdfPath,
+          'coverPath': coverPath,
+          'cloudSynced': cloudSynced,
+        },
         'textContent': textContent,
         'coverColorValue': coverColorValue,
         'lastPage': lastPage,
@@ -160,6 +179,8 @@ class BookModel {
       readOffset: (json['readOffset'] as num?)?.toInt(),
       cloudPath: json['cloudPath'] as String?,
       fileSize: (json['fileSize'] as num?)?.toInt(),
+      coverPath: json['coverPath'] as String?,
+      cloudSynced: (json['cloudSynced'] as bool?) ?? false,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??

@@ -1,5 +1,10 @@
 package com.almulim.app.al_mulim
 
+import android.appwidget.AppWidgetManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
@@ -24,9 +29,35 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "vibrateCompletion" -> result.success(vibrateCompletion())
+                    "updateCountdownWidget" -> {
+                        CountdownWidget.refresh(this)
+                        result.success(null)
+                    }
+                    "pinCountdownWidget" -> result.success(pinCountdownWidget())
+                    "openUrl" -> result.success(openUrl(call.argument<String>("url")))
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun openUrl(url: String?): Boolean {
+        if (url == null || !url.startsWith("https://")) return false
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    private fun pinCountdownWidget(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val manager = AppWidgetManager.getInstance(this)
+        if (!manager.isRequestPinAppWidgetSupported) return false
+        val widget = ComponentName(this, CountdownWidget::class.java)
+        // الودجت المثبّت سابقاً حُدّث بالفعل؛ لا نضيف نسخة ثانية
+        if (manager.getAppWidgetIds(widget).isNotEmpty()) return true
+        return manager.requestPinAppWidget(widget, null, null)
     }
 
     private fun applyScreen(brightness: Double?, keepOn: Boolean) {

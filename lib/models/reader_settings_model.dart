@@ -58,6 +58,8 @@ class ReaderSettingsModel {
     this.horizontalPadding = 22.0,
     this.keepScreenAwake = true,
     this.horizontalScroll = false,
+    this.openLastBook = false,
+    this.lastBookId,
   });
 
   final ReaderThemeMode themeMode;
@@ -73,7 +75,13 @@ class ReaderSettingsModel {
   final bool keepScreenAwake;
   final bool horizontalScroll;
 
+  /// فتح آخر كتاب تلقائياً عند دخول التطبيق
+  final bool openLastBook;
+  final String? lastBookId;
+
   ReaderSettingsModel copyWith({
+    bool? openLastBook,
+    String? lastBookId,
     ReaderThemeMode? themeMode,
     double? brightness,
     bool? useSystemBrightness,
@@ -92,6 +100,8 @@ class ReaderSettingsModel {
       horizontalPadding: (horizontalPadding ?? this.horizontalPadding).clamp(12.0, 48.0),
       keepScreenAwake: keepScreenAwake ?? this.keepScreenAwake,
       horizontalScroll: horizontalScroll ?? this.horizontalScroll,
+      openLastBook: openLastBook ?? this.openLastBook,
+      lastBookId: lastBookId ?? this.lastBookId,
     );
   }
 
@@ -104,6 +114,8 @@ class ReaderSettingsModel {
         'horizontalPadding': horizontalPadding,
         'keepScreenAwake': keepScreenAwake,
         'horizontalScroll': horizontalScroll,
+        'openLastBook': openLastBook,
+        'lastBookId': lastBookId,
       };
 
   factory ReaderSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -120,6 +132,8 @@ class ReaderSettingsModel {
           ((json['horizontalPadding'] as num?)?.toDouble() ?? 22.0).clamp(12.0, 48.0),
       keepScreenAwake: (json['keepScreenAwake'] as bool?) ?? true,
       horizontalScroll: (json['horizontalScroll'] as bool?) ?? false,
+      openLastBook: (json['openLastBook'] as bool?) ?? false,
+      lastBookId: json['lastBookId'] as String?,
     );
   }
 }

@@ -1,13 +1,17 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/arabic_text_utils.dart';
+import '../../core/utils/reader_outline.dart';
 import '../../services/screen_service.dart';
+import '../writing/studio_embeds.dart' show askText;
 import '../../state/app_state.dart';
 import 'reader_settings_sheet.dart';
 import 'text_book_editor_screen.dart';
@@ -26,7 +30,11 @@ class TextBookReaderScreen extends StatefulWidget {
 
 class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
   PageController? _pageController;
-  final ScrollController _verticalController = ScrollController();
+  /// التمرير العمودي يبدأ من هذه الصفحة ويمتد فوقها وتحتها
+  int _centerIndex = 0;
+  int _jumpEpoch = 0;
+  final Key _centerKey = UniqueKey();
+  final Map<int, GlobalKey> _pageKeys = {};
 
   bool _barsVisible = true;
   bool _isLandscape = false;
@@ -100,12 +108,40 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
   void _onUserPage(int page) {
     _anchor = _pageStarts[page - 1];
     setState(() => _currentPage = page);
+    _saveProgress();
+  }
+
+  void _saveProgress() {
     context.read<AppState>().updateBookProgress(
           id: widget.bookId,
-          lastPage: page,
+          lastPage: _currentPage,
           totalPages: _totalPages,
           readOffset: _anchor,
         );
+  }
+
+  /// الصفحة التي تقع تحت الشريط العلوي أثناء التمرير العمودي
+  bool _onScroll(ScrollNotification n) {
+    // النص القابل للتحديد له تمرير داخلي لا يعنينا
+    if (n.depth != 0 ||
+        (n is! ScrollUpdateNotification && n is! ScrollEndNotification)) {
+      return false;
+    }
+    var page = n.metrics.extentAfter < 1 ? _totalPages : null;
+    final probe = MediaQuery.paddingOf(context).top + 90;
+    for (final entry in _pageKeys.entries) {
+      if (page != null) break;
+      final box = entry.value.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) continue;
+      final top = box.localToGlobal(Offset.zero).dy;
+      if (top <= probe && probe < top + box.size.height) page = entry.key + 1;
+    }
+    if (page != null && page != _currentPage) {
+      _anchor = _pageStarts[page - 1];
+      setState(() => _currentPage = page!);
+    }
+    if (n is ScrollEndNotification) _saveProgress();
+    return false;
   }
 
   void _jumpToPage(int target) {
@@ -114,9 +150,180 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
     if (_pageController != null && _pageController!.hasClients) {
       _pageController!.jumpToPage(clamped - 1);
     }
-    if (_verticalController.hasClients) {
-      _verticalController.jumpTo(0);
-    }
+    setState(() {
+      _centerIndex = clamped - 1;
+      _jumpEpoch++;
+      _pageKeys.clear();
+    });
+  }
+
+  void _showMessage(String text) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+
+  Future<void> _copy(String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) _showMessage('نُسخ النص.');
+  }
+
+  void _share(String text) =>
+      SharePlus.instance.share(ShareParams(text: text));
+
+  /// الكتاب كاملاً يُشارك ملفاً نصياً؛ النص الطويل لا تقبله المشاركة المباشرة
+  void _shareBook(String title, String content) =>
+      SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(utf8.encode(content), mimeType: 'text/plain')],
+          fileNameOverrides: ['${title.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ')}.txt'],
+        ),
+      );
+
+  /// الفهرس ثم ما علّمه القارئ: العلامات والمفضلة والتظليل
+  Future<void> _showContents() async {
+    final appState = context.read<AppState>();
+    const titles = {
+      'bookmark': 'العلامات',
+      'favorite': 'المفضلة',
+      'highlight': 'التظليل',
+    };
+    final page = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(ctx).height * 0.7,
+          child: StatefulBuilder(
+            builder: (ctx, setState) {
+              final marks = appState
+                  .itemsOf('mark')
+                  .where((m) => m['bookId'] == widget.bookId)
+                  .toList();
+              Widget header(String text) => Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text(
+                      text,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  );
+              return ListView(
+                children: [
+                  header(_outline.isEmpty
+                      ? 'لا عناوين (ابدأ سطر العنوان بـ «# »)'
+                      : 'الفهرس'),
+                  for (final h in _outline)
+                    ListTile(
+                      contentPadding: EdgeInsetsDirectional.only(
+                        start: h.level == 1 ? 16 : 36,
+                        end: 16,
+                      ),
+                      title: Text(h.title),
+                      trailing: Text('ص ${h.page}'),
+                      onTap: () => Navigator.pop(ctx, h.page),
+                    ),
+                  for (final entry in titles.entries)
+                    if (marks.any((m) => m['type'] == entry.key)) ...[
+                      header(entry.value),
+                      for (final m
+                          in marks.where((m) => m['type'] == entry.key))
+                        ListTile(
+                          title: Text(
+                            '${m['text']}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            'ص ${ArabicTextUtils.pageForOffset(_pageStarts, m['at'] as int)}',
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            tooltip: 'إزالة',
+                            onPressed: () async {
+                              await appState.deleteItem(m['id'] as String);
+                              setState(() {});
+                            },
+                          ),
+                          onTap: () => Navigator.pop(
+                            ctx,
+                            ArabicTextUtils.pageForOffset(
+                              _pageStarts,
+                              m['at'] as int,
+                            ),
+                          ),
+                        ),
+                    ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    if (page != null && mounted) _jumpToPage(page);
+  }
+
+  Future<void> _showSearch() async {
+    final controller = TextEditingController();
+    var results = <(int, String)>[];
+    final page = await showDialog<int>(
+      context: context,
+      builder: (ctx) => ControllerScope(
+        controllers: [controller],
+        child: StatefulBuilder(
+          builder: (ctx, setState) => AlertDialog(
+            title: const Text('بحث في الكتاب'),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 360,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    textInputAction: TextInputAction.search,
+                    decoration: const InputDecoration(
+                      hintText: 'اكتب ثم اضغط بحث',
+                    ),
+                    onSubmitted: (q) => setState(() {
+                      results = q.trim().isEmpty
+                          ? []
+                          : [
+                              for (var i = 0; i < _pages.length; i++)
+                                for (final line in _pages[i]
+                                    .split('\n')
+                                    .where((l) =>
+                                        ArabicTextUtils.matchesSearch(l, q))
+                                    .take(1))
+                                  (i + 1, line),
+                            ];
+                    }),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: results.length,
+                      itemBuilder: (_, i) => ListTile(
+                        title: Text(
+                          results[i].$2,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text('صفحة ${results[i].$1}'),
+                        onTap: () => Navigator.pop(ctx, results[i].$1),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إغلاق'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (page != null && mounted) _jumpToPage(page);
   }
 
   Future<void> _showJumpDialog() async {
@@ -161,7 +368,6 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
   void dispose() {
     ScreenService.release();
     _pageController?.dispose();
-    _verticalController.dispose();
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
       DeviceOrientation.portraitDown,
@@ -172,27 +378,232 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
     super.dispose();
   }
 
-  /// أسطر «# » و«## » تُعرض عناوين
-  static TextSpan _styledPage(String text, double fontSize) {
-    final lines = text.split('\n');
-    final heading = RegExp(r'^(#{1,2}) +');
+  static const List<(String, int)> _highlightColors = [
+    ('أصفر', 0x66FFE066),
+    ('أزرق', 0x6690CAF9),
+    ('أخضر', 0x66A5D6A7),
+    ('برتقالي', 0x66FFB74D),
+  ];
+
+  /// نص الصفحة كما يُعرض: العناوين دون علامة «# »
+  static (String, List<(int, int, int)>) _display(String page) {
+    final out = StringBuffer();
+    final headings = <(int, int, int)>[];
+    final lines = page.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      final heading = headingOf(lines[i]);
+      final text = heading?.title ?? lines[i];
+      if (heading != null) {
+        headings.add((out.length, out.length + text.length, heading.level));
+      }
+      out.write(i == lines.length - 1 ? text : '$text\n');
+    }
+    return (out.toString(), headings);
+  }
+
+  /// العناوين بالأحمر الداكن، والآيات بالأخضر، وكلام النبي ﷺ بالأزرق،
+  /// وفوقها تظليل القارئ
+  TextSpan _styledPage(
+    int pageIndex,
+    double fontSize,
+    bool dark,
+    List<Map<String, dynamic>> marks,
+  ) {
+    final (text, headings) = _display(_pages[pageIndex]);
+    final ranges = <(int, int, TextStyle)>[
+      for (final (a, b, level) in headings)
+        (
+          a,
+          b,
+          TextStyle(
+            fontFamily: 'Amiri',
+            fontWeight: FontWeight.w700,
+            fontSize: fontSize + const [6.0, 3.5, 2.0][level - 1],
+            color: Color(dark ? 0xFFE58B8B : 0xFF8B1E1E),
+          ),
+        ),
+      for (final (a, b, tone) in tonesOf(text))
+        (
+          a,
+          b,
+          switch (tone) {
+            Tone.quran =>
+              TextStyle(color: Color(dark ? 0xFF6FCF97 : 0xFF2E8B57)),
+            Tone.hadith =>
+              TextStyle(color: Color(dark ? 0xFF8EC5F0 : 0xFF2F80C8)),
+            Tone.number => const TextStyle(fontWeight: FontWeight.w700),
+          },
+        ),
+      for (final m in marks)
+        if (m['type'] == 'highlight')
+          if (locateMark(
+                text,
+                _pageStarts[pageIndex],
+                '${m['text']}',
+                m['at'] as int,
+              )
+              case (final a, final b))
+            (a, b, TextStyle(backgroundColor: Color(m['color'] as int))),
+    ];
+    final cuts = <int>{
+      0,
+      text.length,
+      for (final (a, b, _) in ranges) ...[a, b],
+    }.toList()
+      ..sort();
     return TextSpan(
       children: [
-        for (var i = 0; i < lines.length; i++) ...[
-          () {
-            final match = heading.firstMatch(lines[i]);
-            final newline = i == lines.length - 1 ? '' : '\n';
-            if (match == null) return TextSpan(text: '${lines[i]}$newline');
-            return TextSpan(
-              text: '${lines[i].substring(match.end)}$newline',
-              style: TextStyle(
-                fontSize: fontSize + (match[1]!.length == 1 ? 5 : 2.5),
-                fontWeight: FontWeight.w700,
-              ),
-            );
-          }(),
-        ],
+        for (var i = 0; i < cuts.length - 1; i++)
+          TextSpan(
+            text: text.substring(cuts[i], cuts[i + 1]),
+            style: ranges
+                .where((r) => r.$1 <= cuts[i] && r.$2 >= cuts[i + 1])
+                .fold<TextStyle>(
+                  const TextStyle(),
+                  (style, r) => style.merge(r.$3),
+                ),
+          ),
       ],
+    );
+  }
+
+  /// علامات هذا الكتاب الواقعة في الصفحة
+  List<Map<String, dynamic>> _marksOnPage(
+    List<Map<String, dynamic>> marks,
+    int pageIndex,
+  ) {
+    final start = _pageStarts[pageIndex];
+    final end = pageIndex + 1 < _pageStarts.length
+        ? _pageStarts[pageIndex + 1]
+        : 1 << 40;
+    return [
+      for (final m in marks)
+        if ((m['at'] as int) >= start && (m['at'] as int) < end) m,
+    ];
+  }
+
+  Future<String> _saveMark(String type, int at, String text, [int? color]) =>
+      context.read<AppState>().saveItem('mark', {
+        'bookId': widget.bookId,
+        'type': type,
+        'at': at,
+        'text': text,
+        'color': color,
+      });
+
+  /// يضيف العلامة على الصفحة أو يزيلها. يُرجع true إن أُضيفت.
+  bool _toggleMark(
+    String type,
+    int pageIndex,
+    List<Map<String, dynamic>> onPage,
+  ) {
+    final existing = onPage.where((m) => m['type'] == type).toList();
+    if (existing.isNotEmpty) {
+      for (final m in existing) {
+        context.read<AppState>().deleteItem(m['id'] as String);
+      }
+      return false;
+    }
+    final text = _display(_pages[pageIndex]).$1.replaceAll('\n', ' ');
+    _saveMark(
+      type,
+      _pageStarts[pageIndex],
+      text.length > 80 ? '${text.substring(0, 80)}…' : text,
+    );
+    return true;
+  }
+
+  /// أشرطة التظليل الأربعة ثم: ملاحظة ونسخ ومشاركة
+  Widget _selectionMenu(
+    EditableTextState field,
+    int pageIndex,
+    String bookTitle,
+  ) {
+    final value = field.textEditingValue;
+    final selection = value.selection;
+    final picked = selection.textInside(value.text);
+    final at = _pageStarts[pageIndex] +
+        inkLength(value.text.substring(0, math.max(0, selection.start)));
+    final anchors = field.contextMenuAnchors;
+
+    void done() {
+      field.hideToolbar();
+      field.userUpdateTextEditingValue(
+        value.copyWith(
+          selection: TextSelection.collapsed(offset: selection.end),
+        ),
+        SelectionChangedCause.toolbar,
+      );
+    }
+
+    Widget action(String label, VoidCallback run) => TextButton(
+          onPressed: () {
+            done();
+            run();
+          },
+          child: Text(label),
+        );
+
+    return CustomSingleChildLayout(
+      delegate: TextSelectionToolbarLayoutDelegate(
+        anchorAbove: anchors.primaryAnchor - const Offset(0, 8),
+        anchorBelow: (anchors.secondaryAnchor ?? anchors.primaryAnchor) +
+            const Offset(0, 24),
+      ),
+      child: Material(
+        elevation: 5,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (name, color) in _highlightColors)
+                    IconButton(
+                      tooltip: 'تظليل $name',
+                      icon: CircleAvatar(
+                        radius: 11,
+                        backgroundColor: Color(color).withValues(alpha: 1),
+                      ),
+                      onPressed: () {
+                        done();
+                        _saveMark('highlight', at, picked, color);
+                      },
+                    ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  action('ملاحظة', () async {
+                    final note =
+                        await askText(context, 'ملاحظة على النص', lines: 6);
+                    if (note == null || note.isEmpty || !mounted) return;
+                    await context.read<AppState>().addNote(
+                          title: bookTitle,
+                          content: '«$picked»\n\n$note',
+                          label: bookTitle,
+                        );
+                    if (mounted) {
+                      await _saveMark(
+                        'highlight',
+                        at,
+                        picked,
+                        _highlightColors.first.$2,
+                      );
+                    }
+                  }),
+                  action('نسخ', () => _copy(picked)),
+                  action('مشاركة', () => _share(picked)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -200,12 +611,18 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
   String? _pagedText;
   int? _pagedSize;
   List<String> _pages = const [''];
+  Map<int, String> _notes = const {};
+  List<Heading> _outline = const [];
 
   List<String> _paginate(String text, int charsPerPage) {
     if (!identical(text, _pagedText) || charsPerPage != _pagedSize) {
       _pagedText = text;
       _pagedSize = charsPerPage;
-      _pages = ArabicTextUtils.paginateText(text, charsPerPage: charsPerPage);
+      final (body, notes) = splitFootnotes(text);
+      _notes = notes;
+      _pages = ArabicTextUtils.paginateText(body, charsPerPage: charsPerPage);
+      _outline = outlineOf(_pages);
+      _pageStarts = ArabicTextUtils.pageStartOffsets(_pages);
     }
     return _pages;
   }
@@ -235,8 +652,6 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
     final pages = _paginate(book.textContent ?? '', charsPerPage);
     _totalPages = math.max(1, pages.length);
 
-    _pageStarts = ArabicTextUtils.pageStartOffsets(pages);
-
     // عند أول فتح أو تغيّر التقسيم أو طريقة العرض: نعود إلى الموضع نفسه
     final layoutKey =
         '$charsPerPage-${settings.horizontalScroll}-${book.textContent?.hashCode}';
@@ -245,6 +660,8 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
       _anchor ??= book.readOffset ??
           _pageStarts[book.lastPage.clamp(1, _totalPages) - 1];
       _currentPage = ArabicTextUtils.pageForOffset(_pageStarts, _anchor!);
+      _centerIndex = _currentPage - 1;
+      _pageKeys.clear();
       final old = _pageController;
       _pageController = PageController(initialPage: _currentPage - 1);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -280,87 +697,178 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
       forceStrutHeight: false,
     );
 
-    Widget buildPageContent(int pageIndex) {
+    final faint = mode.textColor.withValues(alpha: 0.5);
+    final bookMarks = appState
+        .itemsOf('mark')
+        .where((m) => m['bookId'] == widget.bookId)
+        .toList();
+    final line = Divider(color: mode.textColor.withValues(alpha: 0.16));
+
+    Widget buildPage(int pageIndex) {
       final pageText = pages[pageIndex];
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _barsVisible = !_barsVisible),
-        child: SingleChildScrollView(
-          controller: settings.horizontalScroll ? null : _verticalController,
-          padding: EdgeInsets.fromLTRB(
-            settings.horizontalPadding,
-            MediaQuery.paddingOf(context).top + (_barsVisible ? 76 : 32),
-            settings.horizontalPadding,
-            MediaQuery.paddingOf(context).bottom + (_barsVisible ? 120 : 48),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (pageIndex == 0) ...[
-                Container(
-                  padding: const EdgeInsets.only(bottom: 18),
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: mode.textColor.withValues(alpha: 0.16),
-                      ),
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        book.title,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontFamily: AppConstants.fontFamily,
-                          fontSize: settings.fontSize + 5,
-                          fontWeight: FontWeight.w700,
-                          color: mode.textColor,
-                          height: 1.6,
-                        ),
-                      ),
-                      if (book.author.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          book.author,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontFamily: AppConstants.fontFamily,
-                            fontSize: settings.fontSize - 3,
-                            color: mode.textColor.withValues(alpha: 0.7),
-                            height: 1.5,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+      final notes = notesOnPage(pageText, _notes);
+      final onPage = _marksOnPage(bookMarks, pageIndex);
+      bool has(String type) => onPage.any((m) => m['type'] == type);
+      return Padding(
+        padding: EdgeInsets.symmetric(horizontal: settings.horizontalPadding),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (pageIndex == 0) ...[
+              Text(
+                book.title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: AppConstants.fontFamily,
+                  fontSize: settings.fontSize + 5,
+                  fontWeight: FontWeight.w700,
+                  color: mode.textColor,
+                  height: 1.6,
                 ),
-              ],
-              SelectableText.rich(
-                _styledPage(pageText, settings.fontSize),
-                textDirection: TextDirection.rtl,
-                textAlign: TextAlign.justify,
-                style: bodyStyle,
-                strutStyle: bodyStrut,
-                onTap: () => setState(() => _barsVisible = !_barsVisible),
               ),
-              const SizedBox(height: 28),
-              Center(
-                child: Text(
-                  '— ${pageIndex + 1} / $_totalPages —',
+              if (book.author.isNotEmpty)
+                Text(
+                  book.author,
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: AppConstants.fontFamily,
-                    fontSize: 12.5,
-                    color: mode.textColor.withValues(alpha: 0.5),
+                    fontSize: settings.fontSize - 3,
+                    color: mode.textColor.withValues(alpha: 0.7),
+                    height: 1.5,
                   ),
                 ),
-              ),
+              line,
+              const SizedBox(height: 12),
             ],
-          ),
+            SelectableText.rich(
+              _styledPage(pageIndex, settings.fontSize, mode.isDark, onPage),
+              contextMenuBuilder: (_, field) =>
+                  _selectionMenu(field, pageIndex, book.title),
+              textDirection: TextDirection.rtl,
+              textAlign: TextAlign.justify,
+              style: bodyStyle,
+              strutStyle: bodyStrut,
+              onTap: () => setState(() => _barsVisible = !_barsVisible),
+            ),
+            if (notes.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              FractionallySizedBox(
+                alignment: AlignmentDirectional.centerStart,
+                widthFactor: 0.4,
+                child: line,
+              ),
+              for (final n in notes)
+                Text(
+                  '($n) ${_notes[n]}',
+                  style: bodyStyle.copyWith(
+                    fontSize: settings.fontSize - 6,
+                    color: const Color(0xFF8A908D),
+                  ),
+                ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: line),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text(
+                    '— ${pageIndex + 1} —',
+                    style: TextStyle(
+                      fontFamily: AppConstants.fontFamily,
+                      fontSize: 12.5,
+                      color: faint,
+                    ),
+                  ),
+                ),
+                Expanded(child: line),
+                PopupMenuButton<void>(
+                  icon: Icon(Icons.more_vert_rounded, size: 18, color: faint),
+                  tooltip: 'خيارات الصفحة',
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      onTap: () => _toggleMark('bookmark', pageIndex, onPage),
+                      child: Text(
+                        has('bookmark') ? 'إزالة العلامة' : 'إضافة علامة',
+                      ),
+                    ),
+                    PopupMenuItem(
+                      onTap: () => _copy(pageText),
+                      child: const Text('نسخ'),
+                    ),
+                    PopupMenuItem(
+                      onTap: () => _share(pageText),
+                      child: const Text('مشاركة'),
+                    ),
+                    PopupMenuItem(
+                      onTap: () => _toggleMark('favorite', pageIndex, onPage),
+                      child: Text(
+                        has('favorite')
+                            ? 'إزالة من المفضلة'
+                            : 'حفظ في المفضلة',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
         ),
       );
     }
+
+    final insets = MediaQuery.paddingOf(context);
+    Widget toggling(Widget child) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _barsVisible = !_barsVisible),
+          child: child,
+        );
+
+    final horizontal = PageView.builder(
+      key: ValueKey(_layoutKey),
+      controller: _pageController,
+      itemCount: _totalPages,
+      onPageChanged: (index) {
+        if (index + 1 != _currentPage) _onUserPage(index + 1);
+      },
+      itemBuilder: (_, index) => SingleChildScrollView(
+        padding: EdgeInsets.only(
+          top: insets.top + 76,
+          bottom: insets.bottom + 120,
+        ),
+        child: buildPage(index),
+      ),
+    );
+
+    Widget keyed(int i) => KeyedSubtree(
+          key: _pageKeys.putIfAbsent(i, GlobalKey.new),
+          child: buildPage(i),
+        );
+    final center = _centerIndex.clamp(0, _totalPages - 1);
+    final vertical = NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: CustomScrollView(
+        key: ValueKey('$_layoutKey-$_jumpEpoch'),
+        center: _centerKey,
+        anchor: ((insets.top + 76) / MediaQuery.sizeOf(context).height)
+            .clamp(0.0, 0.4),
+        slivers: [
+          SliverList.builder(
+            itemCount: center,
+            itemBuilder: (_, i) => keyed(center - 1 - i),
+          ),
+          SliverList.builder(
+            key: _centerKey,
+            itemCount: _totalPages - center,
+            itemBuilder: (_, i) => keyed(center + i),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.only(bottom: insets.bottom + 120),
+          ),
+        ],
+      ),
+    );
 
     return PopScope(
       canPop: false,
@@ -373,18 +881,26 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
           fit: StackFit.expand,
           children: [
             // محتوى الكتاب النصي
-            settings.horizontalScroll
-                ? PageView.builder(
-                    key: ValueKey(_layoutKey),
-                    controller: _pageController,
-                    reverse: false,
-                    itemCount: _totalPages,
-                    onPageChanged: (index) {
-                      if (index + 1 != _currentPage) _onUserPage(index + 1);
-                    },
-                    itemBuilder: (_, index) => buildPageContent(index),
-                  )
-                : buildPageContent(_currentPage - 1),
+            toggling(settings.horizontalScroll ? horizontal : vertical),
+            if (!_barsVisible)
+              Positioned(
+                top: insets.top + 2,
+                left: 16,
+                right: 16,
+                child: IgnorePointer(
+                  child: Text(
+                    breadcrumbOf(_outline, _currentPage),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: AppConstants.fontFamily,
+                      fontSize: 11,
+                      color: faint,
+                    ),
+                  ),
+                ),
+              ),
 
             // الشريط العلوي
             AnimatedPositioned(
@@ -423,8 +939,21 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            book.title,
+                          Text.rich(
+                            TextSpan(
+                              text: book.title,
+                              children: [
+                                if (book.author.isNotEmpty)
+                                  TextSpan(
+                                    text: ' — ${book.author}',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w400,
+                                      color: barMuted,
+                                    ),
+                                  ),
+                              ],
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -436,7 +965,9 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
                             ),
                           ),
                           Text(
-                            'صفحة $_currentPage من $_totalPages',
+                            breadcrumbOf(_outline, _currentPage),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontFamily: AppConstants.fontFamily,
                               fontSize: 11.5,
@@ -468,22 +999,6 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
                       icon: const Icon(Icons.edit_outlined),
                       color: barFg,
                       tooltip: 'تعديل النص',
-                    ),
-                    IconButton(
-                      onPressed: _toggleOrientation,
-                      icon: Icon(
-                        _isLandscape
-                            ? Icons.screen_lock_portrait_rounded
-                            : Icons.screen_rotation_rounded,
-                      ),
-                      color: barFg,
-                      tooltip: 'تدوير الشاشة',
-                    ),
-                    IconButton(
-                      onPressed: _openSettings,
-                      icon: const Icon(Icons.tune_rounded),
-                      color: barFg,
-                      tooltip: 'إعدادات القراءة',
                     ),
                   ],
                 ),
@@ -572,51 +1087,56 @@ class _TextBookReaderScreenState extends State<TextBookReaderScreen> {
                             visualDensity: VisualDensity.compact,
                           ),
                         ),
-                        Row(
-                          children: [
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => context
-                                  .read<AppState>()
-                                  .toggleBookFavorite(book.id),
-                              icon: Icon(
-                                book.isFavorite
-                                    ? Icons.star_rounded
-                                    : Icons.star_border_rounded,
-                                color: book.isFavorite
-                                    ? const Color(0xFFE6B422)
-                                    : barMuted,
-                              ),
-                              tooltip: 'المفضلة',
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _showContents,
+                          icon: const Icon(Icons.toc_rounded),
+                          color: barFg,
+                          tooltip: 'الفهرس',
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _showSearch,
+                          icon: const Icon(Icons.search_rounded),
+                          color: barFg,
+                          tooltip: 'بحث في الكتاب',
+                        ),
+                        PopupMenuButton<void>(
+                          icon: Icon(Icons.share_outlined, color: barFg),
+                          tooltip: 'مشاركة ونسخ',
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              onTap: () => _copy(pages[_currentPage - 1]),
+                              child: const Text('نسخ الصفحة الحالية'),
                             ),
-                            TextButton.icon(
-                              onPressed: () => context
-                                  .read<AppState>()
-                                  .toggleBookFinished(book.id),
-                              icon: Icon(
-                                book.isFinished
-                                    ? Icons.check_circle_rounded
-                                    : Icons.check_circle_outline_rounded,
-                                size: 17,
-                                color: book.isFinished
-                                    ? AppConstants.goldAccent
-                                    : barMuted,
+                            PopupMenuItem(
+                              onTap: () => _share(pages[_currentPage - 1]),
+                              child: const Text('مشاركة الصفحة الحالية'),
+                            ),
+                            PopupMenuItem(
+                              onTap: () => _shareBook(
+                                book.title,
+                                book.textContent ?? '',
                               ),
-                              label: Text(
-                                book.isFinished ? 'مُنتهى منه' : 'تعليم كمنتهى',
-                                style: TextStyle(
-                                  fontFamily: AppConstants.fontFamily,
-                                  fontSize: 12.5,
-                                  color: book.isFinished
-                                      ? AppConstants.goldAccent
-                                      : barMuted,
-                                ),
-                              ),
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                              ),
+                              child: const Text('مشاركة الكتاب ملفاً نصياً'),
                             ),
                           ],
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _toggleOrientation,
+                          icon: Icon(_isLandscape
+                              ? Icons.screen_lock_portrait_rounded
+                              : Icons.screen_rotation_rounded),
+                          color: barFg,
+                          tooltip: 'تدوير الشاشة',
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          onPressed: _openSettings,
+                          icon: const Icon(Icons.tune_rounded),
+                          color: barFg,
+                          tooltip: 'إعدادات القراءة',
                         ),
                       ],
                     ),

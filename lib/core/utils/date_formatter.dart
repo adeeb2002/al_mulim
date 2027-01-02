@@ -80,6 +80,14 @@ abstract final class DateFormatter {
   static String dayKey(DateTime date) =>
       '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
+  /// عدد الأيام من اليوم إلى التاريخ (سالب إن مضى)، دون أثر للتوقيت الصيفي
+  static int daysUntil(DateTime target, {DateTime? now}) {
+    final current = now ?? DateTime.now();
+    return DateTime.utc(target.year, target.month, target.day)
+        .difference(DateTime.utc(current.year, current.month, current.day))
+        .inDays;
+  }
+
   /// حساب عدد الأيام المنقضية منذ تاريخ البداية (بتصفير الوقت للدقة)
   static int daysSince(DateTime startDate, {DateTime? now}) {
     final current = now ?? DateTime.now();

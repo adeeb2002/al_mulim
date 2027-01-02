@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
+import 'package:xml/xml_events.dart';
 
 class DocxException implements Exception {
   const DocxException(this.message);
@@ -16,7 +17,7 @@ class DocxException implements Exception {
 /// العنوان الرئيس يُكتب «# …» والفرعي «## …» ليعرضهما القارئ عناوينَ.
 /// الحواشي تُرقّم في موضعها وتُجمع في آخر الكتاب.
 abstract final class DocxParser {
-  static const int _maxXmlBytes = 30 * 1024 * 1024;
+  static const int _maxXmlBytes = 200 * 1024 * 1024;
 
   static String parse(Uint8List bytes) {
     final Archive archive;
@@ -26,20 +27,30 @@ abstract final class DocxParser {
       throw const DocxException('الملف تالف أو ليس بصيغة docx.');
     }
 
-    XmlDocument? read(String name) {
+    String? readText(String name) {
       final file = archive.findFile(name);
       if (file == null) return null;
       if (file.size > _maxXmlBytes) {
         throw const DocxException('ملف الوورد أكبر من أن يُستورد.');
       }
       try {
-        return XmlDocument.parse(utf8.decode(file.content as List<int>));
+        return utf8.decode(file.content as List<int>);
       } catch (_) {
         throw const DocxException('تعذّرت قراءة محتوى ملف الوورد.');
       }
     }
 
-    final document = read('word/document.xml');
+    XmlDocument? read(String name) {
+      final text = readText(name);
+      if (text == null) return null;
+      try {
+        return XmlDocument.parse(text);
+      } catch (_) {
+        throw const DocxException('تعذّرت قراءة محتوى ملف الوورد.');
+      }
+    }
+
+    final document = readText('word/document.xml');
     if (document == null) {
       throw const DocxException('الملف ليس مستند Word بصيغة docx.');
     }
@@ -58,14 +69,19 @@ abstract final class DocxParser {
 
     final used = <String>[];
     final out = <String>[];
-    final body = _elements(document, 'w:body').firstOrNull;
-    if (body != null) {
-      _walk(body, out, headings, (id) {
-        final text = footnotes[id];
-        if (text == null) return '';
-        used.add(text);
-        return ' (${used.length})';
-      });
+    String note(String id) {
+      final text = footnotes[id];
+      if (text == null) return '';
+      used.add(text);
+      return ' (${used.length})';
+    }
+
+    try {
+      for (final block in _bodyBlocks(document)) {
+        _walk(block, out, headings, note);
+      }
+    } on XmlException {
+      throw const DocxException('تعذّرت قراءة محتوى ملف الوورد.');
     }
 
     if (used.isNotEmpty) {
@@ -83,6 +99,29 @@ abstract final class DocxParser {
       throw const DocxException('لم يُعثر على نص في الملف.');
     }
     return result;
+  }
+
+  /// أبناء «w:body» واحداً واحداً، كلٌّ في غلاف مؤقت. بناء شجرة المستند
+  /// كاملةً يستهلك أضعاف حجم الملف ويُسقط الهاتف مع الملفات الكبيرة.
+  static Iterable<XmlElement> _bodyBlocks(String xml) sync* {
+    var inBody = false;
+    var depth = 0;
+    final pending = <XmlEvent>[];
+    for (final event in parseEvents(xml)) {
+      if (!inBody) {
+        inBody = event is XmlStartElementEvent && event.name == 'w:body';
+        continue;
+      }
+      if (event is XmlEndElementEvent && depth == 0) return;
+      pending.add(event);
+      if (event is XmlStartElementEvent && !event.isSelfClosing) depth++;
+      if (event is XmlEndElementEvent) depth--;
+      if (depth == 0) {
+        final nodes = const XmlNodeDecoder().convert(pending);
+        pending.clear();
+        yield XmlElement.tag('w:body', children: nodes);
+      }
+    }
   }
 
   static Iterable<XmlElement> _elements(XmlDocument? doc, String name) =>

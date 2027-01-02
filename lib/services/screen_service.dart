@@ -27,6 +27,22 @@ abstract final class ScreenService {
     }
   }
 
+  static Future<void> updateCountdownWidget() => _call('updateCountdownWidget');
+
+  /// يطلب من النظام إضافة ودجت العداد. false إن لم يدعم الجهاز ذلك.
+  static Future<bool> pinCountdownWidget() async =>
+      await _call('pinCountdownWidget') == true;
+
+  static Future<Object?> _call(String method) async {
+    try {
+      return await _channel.invokeMethod<Object?>(method);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   static Future<void> _send(double? brightness, bool keepOn) async {
     if (_last == (brightness, keepOn)) return;
     _last = (brightness, keepOn);
@@ -37,6 +53,17 @@ abstract final class ScreenService {
       });
     } on MissingPluginException {
       // منصة غير مدعومة
+    }
+  }
+
+  /// يفتح الرابط بتطبيق الجهاز. false إن تعذّر أو كانت المنصة لا تدعمه.
+  static Future<bool> openUrl(String url) async {
+    try {
+      return await const MethodChannel('al_mulim/screen')
+              .invokeMethod<bool>('openUrl', {'url': url}) ??
+          false;
+    } catch (_) {
+      return false;
     }
   }
 }

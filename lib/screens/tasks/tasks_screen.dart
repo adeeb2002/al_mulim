@@ -9,6 +9,7 @@ import '../../state/app_state.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/day_refresh.dart';
 import '../../widgets/tashkeel_text_field.dart';
+import 'countdown_tab.dart';
 
 /// قسم مهام طالب العلم:
 /// - إضافة مهمة جديدة مع تحديد مستوى الأولوية وتاريخ بداية المهمة
@@ -298,6 +299,13 @@ class _TasksScreenState extends State<TasksScreen> with DayRefresh {
     final tasks = appState.tasks;
 
     final today = DateFormatter.dayKey(DateTime.now());
+    bool isDone(TaskModel t) => t.doneDates.contains(today);
+    // المكتملة اليوم تنزل إلى أسفل القائمة
+    final ordered = [
+      ...tasks.where((t) => !isDone(t)),
+      ...tasks.where(isDone),
+    ];
+    final firstDone = ordered.indexWhere(isDone);
     final Widget active = tasks.isEmpty
           ? Center(
               child: Padding(
@@ -343,11 +351,12 @@ class _TasksScreenState extends State<TasksScreen> with DayRefresh {
             )
           : ListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
-              itemCount: tasks.length,
+              itemCount: ordered.length,
               itemBuilder: (context, index) {
-                final task = tasks[index];
+                final task = ordered[index];
+                final done = isDone(task);
                 final days = DateFormatter.daysSince(task.startDate);
-                return Card(
+                final card = Card(
                   margin: const EdgeInsets.only(bottom: 10),
                   child: Padding(
                     padding: const EdgeInsets.all(14),
@@ -361,7 +370,7 @@ class _TasksScreenState extends State<TasksScreen> with DayRefresh {
                               width: 30,
                               height: 26,
                               child: Checkbox(
-                                value: task.doneDates.contains(today),
+                                value: done,
                                 activeColor: AppConstants.primaryColor,
                                 semanticLabel: 'أنجزتها اليوم',
                                 onChanged: (v) => appState.setTaskDoneToday(
@@ -399,10 +408,16 @@ class _TasksScreenState extends State<TasksScreen> with DayRefresh {
                             Expanded(
                               child: Text(
                                 task.title,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontFamily: AppConstants.fontFamily,
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
+                                  decoration: done
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                  color: done
+                                      ? AppConstants.mutedInkColor
+                                      : null,
                                 ),
                               ),
                             ),
@@ -470,11 +485,29 @@ class _TasksScreenState extends State<TasksScreen> with DayRefresh {
                     ),
                   ),
                 );
+                if (index != firstDone) return card;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                      child: Text(
+                        'المكتمل (${ordered.length - firstDone})',
+                        style: const TextStyle(
+                          fontFamily: AppConstants.fontFamily,
+                          fontWeight: FontWeight.w700,
+                          color: AppConstants.mutedInkColor,
+                        ),
+                      ),
+                    ),
+                    card,
+                  ],
+                );
               },
             );
 
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         body: Column(
           children: [
@@ -488,21 +521,39 @@ class _TasksScreenState extends State<TasksScreen> with DayRefresh {
               ),
               tabs: [
                 const Tab(text: 'المهام الجارية'),
-                Tab(text: 'المنتهى منها (${appState.finishedTasks.length})'),
+                Tab(text: 'المنتهى منه (${appState.finishedTasks.length})'),
+                const Tab(text: 'المؤقت'),
               ],
             ),
             Expanded(
               child: TabBarView(
-                children: [active, _finishedList(context, appState)],
+                children: [
+                  active,
+                  _finishedList(context, appState),
+                  const CountdownTab(),
+                ],
               ),
             ),
           ],
         ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddTaskSheet(context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('مهمة جديدة'),
-      ),
+        floatingActionButton: Builder(
+          builder: (context) {
+            final tabs = DefaultTabController.of(context);
+            return ListenableBuilder(
+              listenable: tabs,
+              builder: (context, _) {
+                final timer = tabs.index == 2;
+                return FloatingActionButton.extended(
+                  onPressed: () => timer
+                      ? CountdownTab.showEditor(context)
+                      : _showAddTaskSheet(context),
+                  icon: const Icon(Icons.add_rounded),
+                  label: Text(timer ? 'عداد جديد' : 'مهمة جديدة'),
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

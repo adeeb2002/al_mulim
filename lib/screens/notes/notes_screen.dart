@@ -53,6 +53,9 @@ class _NotesScreenState extends State<NotesScreen> {
   String _searchQuery = '';
   bool _gridView = true;
 
+  /// الوسم (الكتاب أو المتن) المعروض؛ null = الكل
+  String? _label;
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -70,7 +73,15 @@ class _NotesScreenState extends State<NotesScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
+    final labels = {
+      for (final n in appState.notes)
+        if (n.label.isNotEmpty) n.label,
+    }.toList()
+      ..sort();
+    // يعود إلى «الكل» إن حُذفت آخر ملاحظة في التبويب
+    final label = labels.contains(_label) ? _label : null;
     final allNotes = appState.notes.where((n) {
+      if (label != null && n.label != label) return false;
       if (_searchQuery.trim().isEmpty) return true;
       return ArabicTextUtils.matchesSearch(n.title, _searchQuery) ||
           ArabicTextUtils.matchesSearch(n.content, _searchQuery) ||
@@ -136,6 +147,25 @@ class _NotesScreenState extends State<NotesScreen> {
               ),
             ),
           ),
+
+          if (labels.isNotEmpty)
+            SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+                children: [
+                  for (final l in <String?>[null, ...labels]) ...[
+                    ChoiceChip(
+                      label: Text(l ?? 'الكل'),
+                      selected: label == l,
+                      onSelected: (_) => setState(() => _label = l),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+            ),
 
           Expanded(
             child: allNotes.isEmpty
@@ -475,6 +505,32 @@ class _NoteEditorScreenState extends State<_NoteEditorScreen> {
     if (mounted) Navigator.pop(context);
   }
 
+  /// أسماء الكتب والمتون المستعملة، لاختيارها بلمسة
+  Widget _labelSuggestions(AppState appState) {
+    final names = {
+      for (final n in appState.notes) n.label,
+      for (final m in appState.itemsOf('matn')) '${m['title']}',
+      for (final w in appState.itemsOf('wird')) '${w['title']}',
+    }..remove('');
+    if (names.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 40,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (final name in names)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 6, top: 4),
+              child: ActionChip(
+                label: Text(name),
+                onPressed: () => _labelCtrl.text = name,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -580,11 +636,12 @@ class _NoteEditorScreenState extends State<_NoteEditorScreen> {
                   children: [
                     TashkeelTextField(
                       controller: _labelCtrl,
-                      hintText: 'وسم أو تصنيف اختياري (فقه، لغة، فوائد...)',
+                      hintText: 'اسم الكتاب أو المتن (اختياري)',
                       fontSize: 13.5,
                       lineHeight: 1.5,
                       fillColor: Colors.black.withValues(alpha: 0.04),
                     ),
+                    _labelSuggestions(context.read<AppState>()),
                     const SizedBox(height: 10),
                     SizedBox(
                       height: 36,

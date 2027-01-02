@@ -407,16 +407,6 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                       tooltip: 'المفضلة',
                     ),
                     IconButton(
-                      onPressed: _toggleOrientation,
-                      icon: Icon(
-                        _isLandscape
-                            ? Icons.screen_lock_portrait_rounded
-                            : Icons.screen_rotation_rounded,
-                      ),
-                      color: barFg,
-                      tooltip: _isLandscape ? 'الوضع العمودي' : 'تدوير للوضع الأفقي',
-                    ),
-                    IconButton(
                       onPressed: () => _openSettingsSheet(settings),
                       icon: const Icon(Icons.tune_rounded),
                       color: barFg,
@@ -518,6 +508,16 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                             foregroundColor: barFg,
                             visualDensity: VisualDensity.compact,
                           ),
+                        ),
+                        IconButton(
+                          onPressed: _toggleOrientation,
+                          icon: Icon(
+                            _isLandscape
+                                ? Icons.screen_lock_portrait_rounded
+                                : Icons.screen_rotation_rounded,
+                          ),
+                          color: barFg,
+                          tooltip: _isLandscape ? 'الوضع العمودي' : 'تدوير للوضع الأفقي',
                         ),
                         TextButton.icon(
                           onPressed: () =>

@@ -101,7 +101,7 @@ class CloudSyncService {
       return (
         user: null,
         error:
-            'العمل المحلي (Offline) مفعّل حالياً. لتفعيل حساب جوجل والمزامنة السحابية، أضف ملفات ربط Firebase (google-services.json / GoogleService-Info.plist).',
+            'المزامنة السحابية غير مفعّلة في هذه النسخة. بياناتك محفوظة على جهازك.',
       );
     }
 
@@ -163,7 +163,6 @@ class CloudSyncService {
   static const int _maxBatchBytes = 4000000;
   static const int _maxBatchWrites = 400;
 
-  @visibleForTesting
   static bool fitsInCloud(BookModel book) =>
       _sizeOf(book.toJson(includeLocalPath: false)) <= _maxDocBytes;
 
@@ -179,6 +178,7 @@ class CloudSyncService {
     Iterable<Map<String, dynamic>> remoteTasks = const [],
     Iterable<Map<String, dynamic>> remoteNotes = const [],
     Iterable<Map<String, dynamic>> remoteExercises = const [],
+    Iterable<Map<String, dynamic>> remoteItems = const [],
     Map<String, dynamic>? remoteState,
     Set<String> remoteDeletedIds = const {},
   }) {
@@ -190,7 +190,7 @@ class CloudSyncService {
       final remote = BookModel.fromJson(data, localPdfPath: existing?.pdfPath);
       final winner =
           existing == null || remote.updatedAt.isAfter(existing.updatedAt)
-              ? remote
+              ? remote.copyWith(coverPath: existing?.coverPath)
               : existing;
       // رابط الملف المرفوع لا يضيع أياً كانت النسخة الأحدث
       books[remote.id] = winner.copyWith(
@@ -226,6 +226,17 @@ class CloudSyncService {
       }
     }
 
+    final items = {for (final i in local.items) i['id'] as String: i};
+    for (final remote in remoteItems) {
+      final existing = items[remote['id']];
+      // updatedAt بصيغة ISO فترتيبه النصي هو ترتيبه الزمني
+      if (existing == null ||
+          '${remote['updatedAt']}'.compareTo('${existing['updatedAt']}') > 0) {
+        items[remote['id'] as String] = remote;
+      }
+    }
+
+    items.removeWhere((id, _) => deleted.contains(id));
     books.removeWhere((id, _) => deleted.contains(id));
     exercises.removeWhere((id, _) => deleted.contains(id));
     tasks.removeWhere((id, _) => deleted.contains(id));
@@ -261,13 +272,16 @@ class CloudSyncService {
     }
 
     return LocalSnapshot(
-      books: books.values.map((b) => b.copyWith(cloudSynced: true)).toList(),
+      books: books.values
+          .map((b) => b.copyWith(cloudSynced: fitsInCloud(b)))
+          .toList(),
       quranState: quran,
       counterState: counter,
       tasks: tasks.values.toList(),
       notes: notes.values.toList(),
       calculatorHistory: history,
       heartExercises: exercises.values.toList(),
+      items: items.values.toList(),
       calculatorUpdatedAt: historyAt,
       deletedIds: const [],
     );
@@ -297,6 +311,7 @@ class CloudSyncService {
       final notesCol = userDoc.collection('notes');
       final heartCol = userDoc.collection('heart');
       final deletedCol = userDoc.collection('deleted');
+      final itemsCol = userDoc.collection('items');
       final stateDoc = userDoc.collection('meta').doc('state');
 
       // 1) جلب البيانات السحابية
@@ -305,6 +320,7 @@ class CloudSyncService {
       final remoteNotes = await notesCol.get();
       final remoteHeart = await heartCol.get();
       final remoteDeleted = await deletedCol.get();
+      final remoteItems = await itemsCol.get();
       final remoteState = await stateDoc.get();
 
       // 2) الدمج
@@ -314,6 +330,7 @@ class CloudSyncService {
         remoteTasks: remoteTasks.docs.map((d) => d.data()),
         remoteNotes: remoteNotes.docs.map((d) => d.data()),
         remoteExercises: remoteHeart.docs.map((d) => d.data()),
+        remoteItems: remoteItems.docs.map((d) => d.data()),
         remoteState: remoteState.data(),
         remoteDeletedIds: remoteDeleted.docs.map((d) => d.id).toSet(),
       );
@@ -345,7 +362,13 @@ class CloudSyncService {
       final deletedAt = DateTime.now().toIso8601String();
       for (final id in local.deletedIds.toSet()) {
         await put(deletedCol.doc(id), {'deletedAt': deletedAt});
-        for (final col in [booksCol, tasksCol, notesCol, heartCol]) {
+        for (final col in [
+          booksCol,
+          tasksCol,
+          notesCol,
+          heartCol,
+          itemsCol,
+        ]) {
           await reserve(0);
           batch.delete(col.doc(id));
         }
@@ -366,6 +389,13 @@ class CloudSyncService {
       }
       for (final exercise in merged.heartExercises) {
         await put(heartCol.doc(exercise.id), exercise.toJson());
+      }
+      for (final item in merged.items) {
+        if (_sizeOf(item) > _maxDocBytes) {
+          tooLarge.add('${item['title'] ?? 'سجل كبير'}');
+          continue;
+        }
+        await put(itemsCol.doc(item['id'] as String), item);
       }
       await put(stateDoc, {
         'quranState': merged.quranState.toJson(),

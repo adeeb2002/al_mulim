@@ -38,7 +38,12 @@ class PdfCloudStore {
           SettableMetadata(contentType: 'application/pdf'),
         );
         await _follow(task, onProgress);
-      });
+        // لا يُربط السجل بالملف إلا بعد التأكد من وصوله كاملاً
+        final stored = await _ref(path).getMetadata();
+        if (stored.size != await file.length()) {
+          throw const PdfTransferException('لم يكتمل رفع الملف. أعد المحاولة.');
+        }
+      }, uploading: true);
 
   /// ينزّل إلى ملف مؤقت ثم يعيد تسميته، فلا يبقى ملف ناقص
   Future<void> download(
@@ -79,7 +84,10 @@ class PdfCloudStore {
     }
   }
 
-  Future<void> _guard(Future<void> Function() action) async {
+  Future<void> _guard(
+    Future<void> Function() action, {
+    bool uploading = false,
+  }) async {
     try {
       await action();
     } on FirebaseException catch (e) {
@@ -88,11 +96,15 @@ class PdfCloudStore {
           'unauthorized' || 'unauthenticated' =>
             'رفضت السحابة الطلب. تحقق من قواعد التخزين وتسجيل الدخول.',
           'quota-exceeded' => 'امتلأت حصة التخزين السحابي.',
-          'object-not-found' => 'الملف غير موجود في السحابة.',
+          // أثناء الرفع لا يوجد ملف «مفقود»: معناه أن مستودع التخزين نفسه غير منشأ
+          'object-not-found' when uploading =>
+            'التخزين السحابي غير مفعّل بعد في مشروع Firebase. يرجى تفعيل خدمة التخزين (Storage) من لوحة التحكم، ويمكنك المتابعة بحفظ ملفاتك محلياً على جهازك.',
+          'object-not-found' =>
+            'الملف غير موجود في السحابة. أعد رفعه من الجهاز الذي هو عليه.',
           'bucket-not-found' || 'project-not-found' =>
-            'التخزين السحابي غير مفعّل في مشروع Firebase.',
-          'retry-limit-exceeded' => 'انقطع الاتصال أثناء النقل.',
-          _ => 'تعذّر نقل الملف (${e.code}). تأكد من تفعيل التخزين والاتصال.',
+            'التخزين السحابي غير مفعّل بعد في مشروع Firebase. يمكنك المتابعة بحفظ ملفاتك محلياً على جهازك.',
+          'retry-limit-exceeded' => 'انقطع الاتصال أثناء النقل. سيعاد الرفع تلقائياً عند توفر الشبكة.',
+          _ => 'تعذّر إتمام المزامنة السحابية حالياً. بياناتك محفوظة بأمان على جهازك.',
         },
         notFound: e.code == 'object-not-found',
       );

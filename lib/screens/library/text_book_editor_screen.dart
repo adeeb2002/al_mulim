@@ -5,6 +5,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/utils/arabic_text_utils.dart';
 import '../../models/book_model.dart';
 import '../../state/app_state.dart';
+import '../../widgets/book_details_dialog.dart';
 import '../../widgets/tashkeel_text_field.dart';
 
 /// محرر إضافة/تعديل كتاب نصي أو مصنف (يدعم العربية والتشكيل الكامل عند النسخ واللصق)
@@ -25,7 +26,11 @@ class TextBookEditorScreen extends StatefulWidget {
 class _TextBookEditorScreenState extends State<TextBookEditorScreen> {
   late final TextEditingController _titleController;
   late final TextEditingController _authorController;
-  late final TextEditingController _categoryController;
+  late String _art;
+  String? _coverPath;
+  final _wirdDaily = TextEditingController();
+  final _wirdTotal = TextEditingController();
+  final _wirdStartPage = TextEditingController();
   late final TextEditingController _contentController;
   late int _selectedColor;
   bool _saving = false;
@@ -39,10 +44,8 @@ class _TextBookEditorScreenState extends State<TextBookEditorScreen> {
       text: b?.author ??
           (widget.collection == BookCollection.myBooks ? 'مؤلَّفي' : ''),
     );
-    _categoryController = TextEditingController(
-      text: b?.category ??
-          (widget.collection == BookCollection.myBooks ? 'مصنفاتي' : 'متون وفوائد'),
-    );
+    _art = b?.category ?? noArt;
+    _coverPath = b?.coverPath;
     _contentController = TextEditingController(text: b?.textContent ?? '');
     _selectedColor = b?.coverColorValue ??
         AppConstants.bookCoverPalette.first.toARGB32();
@@ -52,8 +55,10 @@ class _TextBookEditorScreenState extends State<TextBookEditorScreen> {
   void dispose() {
     _titleController.dispose();
     _authorController.dispose();
-    _categoryController.dispose();
     _contentController.dispose();
+    _wirdDaily.dispose();
+    _wirdTotal.dispose();
+    _wirdStartPage.dispose();
     super.dispose();
   }
 
@@ -76,23 +81,40 @@ class _TextBookEditorScreenState extends State<TextBookEditorScreen> {
     setState(() => _saving = true);
     final appState = context.read<AppState>();
     if (widget.existingBook == null) {
-      await appState.addTextBook(
+      final book = await appState.addTextBook(
         title: title,
         author: _authorController.text,
-        category: _categoryController.text,
+        category: _art,
         content: content,
         collection: widget.collection,
         coverColorValue: _selectedColor,
       );
+      if (_coverPath != null) {
+        await appState.setBookCover(book.id, _coverPath!);
+      }
+      final daily = int.tryParse(_wirdDaily.text) ?? 0;
+      if (daily > 0) {
+        await startWird(
+          appState,
+          book.id,
+          book.title,
+          daily,
+          int.tryParse(_wirdTotal.text),
+          startPage: int.tryParse(_wirdStartPage.text),
+        );
+      }
     } else {
       await appState.updateTextBook(
         id: widget.existingBook!.id,
         title: title,
         author: _authorController.text,
-        category: _categoryController.text,
+        category: _art,
         content: content,
         coverColorValue: _selectedColor,
       );
+      if (_coverPath != null && _coverPath != widget.existingBook!.coverPath) {
+        await appState.setBookCover(widget.existingBook!.id, _coverPath!);
+      }
     }
 
     if (mounted) {
@@ -141,29 +163,26 @@ class _TextBookEditorScreenState extends State<TextBookEditorScreen> {
               maxLines: 2,
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TashkeelTextField(
-                    controller: _authorController,
-                    labelText: 'المؤلف / الشارح',
-                    hintText: 'اختياري',
-                    fontSize: 15,
-                    lineHeight: 1.65,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TashkeelTextField(
-                    controller: _categoryController,
-                    labelText: 'التصنيف',
-                    hintText: 'فقه، عقيدة...',
-                    fontSize: 15,
-                    lineHeight: 1.65,
-                  ),
-                ),
-              ],
+            TashkeelTextField(
+              controller: _authorController,
+              labelText: 'المؤلف / الشارح',
+              hintText: 'اختياري',
+              fontSize: 15,
+              lineHeight: 1.65,
             ),
+            const SizedBox(height: 12),
+            ArtPicker(value: _art, onChanged: (v) => setState(() => _art = v)),
+            const SizedBox(height: 12),
+            CoverPicker(
+              path: _coverPath,
+              onChanged: (v) => setState(() => _coverPath = v),
+            ),
+            if (widget.existingBook == null)
+              WirdFields(
+                daily: _wirdDaily,
+                total: _wirdTotal,
+                startPage: _wirdStartPage,
+              ),
             const SizedBox(height: 14),
             const Text(
               'لون غلاف الكتاب على الرف',

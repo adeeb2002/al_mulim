@@ -108,6 +108,13 @@ enum AppSection {
     icon: Icons.auto_stories_outlined,
     activeIcon: Icons.auto_stories_rounded,
     inBottomNav: false,
+  ),
+  writing(
+    drawerTitle: 'الكتابة',
+    navTitle: 'الكتابة',
+    icon: Icons.edit_note_outlined,
+    activeIcon: Icons.edit_note_rounded,
+    inBottomNav: false,
   );
 
   const AppSection({

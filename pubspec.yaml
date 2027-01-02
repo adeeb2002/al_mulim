@@ -52,7 +52,9 @@ dependencies:
   path: ^1.9.1
   firebase_storage: ^14.2.0
   archive: ^4.8.0
-  xml: ^7.2.0
+  xml: ^7.0.1
+  flutter_quill: ^11.6.0
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:
@@ -90,6 +92,19 @@ flutter:
           weight: 600
         - asset: assets/fonts/NotoNaskhArabic-Bold.ttf
           weight: 700
+    - family: ArefRuqaa
+      fonts:
+        - asset: assets/fonts/ArefRuqaa-Regular.ttf
+        - asset: assets/fonts/ArefRuqaa-Bold.ttf
+          weight: 700
+    - family: Amiri
+      fonts:
+        - asset: assets/fonts/Amiri-Regular.ttf
+        - asset: assets/fonts/Amiri-Bold.ttf
+          weight: 700
+    - family: ReemKufi
+      fonts:
+        - asset: assets/fonts/ReemKufi.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

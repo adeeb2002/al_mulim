@@ -5,10 +5,8 @@ import 'package:provider/provider.dart';
 import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/quran_data.dart';
-import '../../core/utils/date_formatter.dart';
 import '../../models/quran_wird_model.dart';
 import '../../state/app_state.dart';
-import '../../widgets/confirm_dialog.dart';
 import '../../widgets/tashkeel_text_field.dart';
 
 /// قسم متابعة القرآن الكريم:
@@ -544,75 +542,6 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
           ),
         ),
 
-        const SizedBox(height: 18),
-
-        // سجل الأوراد المنجزة
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'سجل الأوراد (${q.logs.length})',
-              style: const TextStyle(
-                fontFamily: AppConstants.fontFamily,
-                fontSize: 15.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (q.logs.isNotEmpty)
-              TextButton(
-                onPressed: () async {
-                  final ok = await confirmAction(
-                    context,
-                    title: 'مسح سجل الأوراد',
-                    message:
-                        'سيُحذف سجل الأوراد المنجزة. موضع قراءتك لن يتغير.',
-                  );
-                  if (ok) await appState.clearQuranLogs();
-                },
-                child: const Text('مسح السجل'),
-              ),
-          ],
-        ),
-        if (q.logs.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text(
-              'لم يُسجَّل ورد بعد. ابدأ بإتمام وردك الأول أعلاه.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: AppConstants.fontFamily,
-                fontSize: 13.5,
-                color: AppConstants.mutedInkColor,
-              ),
-            ),
-          )
-        else
-          for (final log in q.logs.take(15))
-            Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                leading: const Icon(
-                  Icons.check_circle_rounded,
-                  color: AppConstants.primaryColor,
-                ),
-                title: Text(
-                  log.summary,
-                  style: const TextStyle(
-                    fontFamily: AppConstants.fontFamily,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                subtitle: Text(
-                  '${log.direction.label} • ${DateFormatter.formatDateTimeShort(log.completedAt)}',
-                  style: const TextStyle(
-                    fontFamily: AppConstants.fontFamily,
-                    fontSize: 11.5,
-                    color: AppConstants.mutedInkColor,
-                  ),
-                ),
-              ),
-            ),
       ],
     );
   }

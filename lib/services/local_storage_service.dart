@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -20,6 +21,7 @@ class LocalStorageService {
   static const String _keyReaderSettings = 'reader_settings_json';
   static const String _keyPdfAutoUpload = 'pdf_auto_upload';
   static const String _keyPdfWifiOnly = 'pdf_wifi_only';
+  static const String _keyGeneralWifiOnly = 'general_wifi_only';
   static const String _keyPdfDeletes = 'pdf_pending_deletes';
   static const String _keyDataFile = 'al_mulim_data_v1.json';
 
@@ -63,6 +65,12 @@ class LocalStorageService {
 
   bool get pdfAutoUpload => _prefs?.getBool(_keyPdfAutoUpload) ?? true;
   bool get pdfWifiOnly => _prefs?.getBool(_keyPdfWifiOnly) ?? true;
+  bool get generalWifiOnly => _prefs?.getBool(_keyGeneralWifiOnly) ?? false;
+
+  Future<void> saveGeneralWifiOnly(bool value) async {
+    await init();
+    await _prefs?.setBool(_keyGeneralWifiOnly, value);
+  }
 
   Future<void> savePdfSyncOptions({
     required bool autoUpload,
@@ -110,12 +118,18 @@ class LocalStorageService {
   }
 
   Future<void> saveSnapshot(LocalSnapshot snapshot) {
-    // يُرمَّز المحتوى فوراً ليعكس الحالة وقت الاستدعاء
-    final payload = jsonEncode(snapshot.toJson());
+    // تُلتقط الحالة فوراً لتعكس وقت الاستدعاء. ترميز نصوص الكتب الكبيرة يجمّد
+    // الواجهة مع كل تقليب صفحة، فيُنقل إلى خيط خلفي
+    final json = snapshot.toJson();
+    final textSize = snapshot.books
+        .fold(0, (sum, b) => sum + (b.textContent?.length ?? 0));
+    final payload = textSize > 200000
+        ? compute(jsonEncode, json)
+        : Future.value(jsonEncode(json));
     final write = _writeQueue.then((_) async {
       await init();
       final tmpFile = File('${_dataFile.path}.tmp');
-      await tmpFile.writeAsString(payload, encoding: utf8, flush: true);
+      await tmpFile.writeAsString(await payload, encoding: utf8, flush: true);
       await tmpFile.rename(_dataFile.path);
     });
     // فشل كتابة واحدة لا يعطّل ما بعدها
@@ -171,6 +185,7 @@ class LocalSnapshot {
     required this.deletedIds,
     this.calculatorUpdatedAt,
     this.heartExercises = const [],
+    this.items = const [],
   });
 
   final List<BookModel> books;
@@ -180,6 +195,10 @@ class LocalSnapshot {
   final List<NoteModel> notes;
   final List<String> calculatorHistory;
   final List<HeartExerciseModel> heartExercises;
+
+  /// سجلات الأنواع الأبسط (مسودات، خطط حفظ، عدادات، أوراد...):
+  /// لكل سجل id و kind و updatedAt
+  final List<Map<String, dynamic>> items;
 
   /// آخر تعديل على سجل الحاسبة، ليغلب المسحُ الأحدثُ السجلَّ الأقدم في السحابة
   final DateTime? calculatorUpdatedAt;
@@ -211,6 +230,7 @@ class LocalSnapshot {
         'calculatorHistory': calculatorHistory,
         'heartExercises': heartExercises.map((e) => e.toJson()).toList(),
         'calculatorUpdatedAt': calculatorUpdatedAt?.toIso8601String(),
+        'items': items,
         'deletedIds': deletedIds,
       };
 
@@ -249,6 +269,9 @@ class LocalSnapshot {
       heartExercises: ((json['heartExercises'] as List<dynamic>?) ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(HeartExerciseModel.fromJson)
+          .toList(),
+      items: ((json['items'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
           .toList(),
       calculatorUpdatedAt:
           DateTime.tryParse(json['calculatorUpdatedAt'] as String? ?? ''),

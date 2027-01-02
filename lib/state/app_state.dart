@@ -19,6 +19,7 @@ import '../models/task_model.dart';
 import '../services/cloud_sync_service.dart';
 import '../services/local_storage_service.dart';
 import '../services/pdf_cloud_store.dart';
+import '../services/pdf_cover.dart';
 
 part 'pdf_sync.dart';
 
@@ -52,9 +53,22 @@ class AppState extends ChangeNotifier with PdfSync {
   List<BookModel> _books = [];
   List<BookModel> get allBooks => List.unmodifiable(_books);
 
-  List<BookModel> booksIn(BookCollection collection) =>
-      _books.where((b) => b.collection == collection).toList()
-        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  /// بترتيب المستخدم اليدوي؛ وما لم يُرتَّب بعدُ (الجديد) في أوله
+  List<BookModel> booksIn(BookCollection collection) {
+    final ids = findItem('order_${collection.name}')?['ids'] as List?;
+    final rank = {
+      for (var i = 0; i < (ids?.length ?? 0); i++) ids![i]: i,
+    };
+    return _books.where((b) => b.collection == collection).toList()
+      ..sort((a, b) {
+        final byRank = (rank[a.id] ?? -1).compareTo(rank[b.id] ?? -1);
+        // لا يُرتَّب بآخر تعديل حتى لا تتبدّل الأماكن بمجرد القراءة
+        return byRank != 0 ? byRank : b.createdAt.compareTo(a.createdAt);
+      });
+  }
+
+  Future<void> reorderBooks(BookCollection collection, List<String> ids) =>
+      saveItem('order', {'id': 'order_${collection.name}', 'ids': ids});
 
   BookModel? findBook(String id) {
     for (final b in _books) {
@@ -120,9 +134,87 @@ class AppState extends ChangeNotifier with PdfSync {
       _heart.where((e) => e.isCompleted).toList()
         ..sort((a, b) => b.completedAt!.compareTo(a.completedAt!));
 
+  // الأنواع الأبسط (انظر LocalSnapshot.items)
+  List<Map<String, dynamic>> _items = [];
+
+  /// سجلات نوع معين، الأحدث إنشاءً أولاً
+  List<Map<String, dynamic>> itemsOf(String kind) =>
+      _items.where((i) => i['kind'] == kind).toList()
+        ..sort((a, b) => '${b['createdAt']}'.compareTo('${a['createdAt']}'));
+
+  Map<String, dynamic>? findItem(String? id) {
+    for (final i in _items) {
+      if (i['id'] == id) return i;
+    }
+    return null;
+  }
+
+  /// إضافة سجل أو تحديثه (الحقول غير المذكورة تبقى). يُرجع معرّفه.
+  Future<String> saveItem(String kind, Map<String, dynamic> data) async {
+    final now = DateTime.now().toIso8601String();
+    final id = data['id'] as String? ?? _uuid.v4();
+    final index = _items.indexWhere((i) => i['id'] == id);
+    final item = <String, dynamic>{
+      'createdAt': now,
+      if (index >= 0) ..._items[index],
+      ...data,
+      'id': id,
+      'kind': kind,
+      'updatedAt': now,
+    };
+    if (index >= 0) {
+      _items[index] = item;
+    } else {
+      _items.add(item);
+    }
+    await _persistAndScheduleSync();
+    return id;
+  }
+
+  Future<void> deleteItem(String id) async {
+    _items.removeWhere((i) => i['id'] == id);
+    _deletedIds.add(id);
+    await _persistAndScheduleSync();
+  }
+
+  /// آخر حالة محفوظة لقسم «الكتابة» لاستكمال العمل من نفس النقطة
+  Map<String, dynamic> get writingSession =>
+      findItem('writing_session') ?? const {};
+
+  Future<void> saveWritingSession(Map<String, dynamic> patch) async {
+    final current = writingSession;
+    await saveItem('writing_session', {
+      ...current,
+      ...patch,
+      'id': 'writing_session',
+    });
+  }
+
+  /// وصف واضح لحالة الحفظ/المزامنة للعرض في الواجهة
+  String get syncStatusLabel => switch (_syncStatus) {
+        SyncStatus.synced => 'تم الحفظ سحابياً',
+        SyncStatus.syncing => 'جارٍ المزامنة…',
+        SyncStatus.pendingUpload => 'بانتظار المزامنة',
+        SyncStatus.notSignedIn => 'محفوظ على الجهاز',
+        SyncStatus.offlineLocal => 'محفوظ على الجهاز',
+        SyncStatus.error => 'تعذّرت المزامنة — محفوظ محلياً',
+      };
+
   // حالة الحساب والمزامنة
   CloudUserProfile? _user;
   CloudUserProfile? get user => _user;
+
+  bool _generalWifiOnly = false;
+  bool get generalWifiOnly => _generalWifiOnly;
+
+  Future<void> setGeneralWifiOnly(bool value) async {
+    _generalWifiOnly = value;
+    await _localStorage.saveGeneralWifiOnly(value);
+    notifyListeners();
+    if (!value && _localStorage.hasPendingSync) {
+      unawaited(syncNow());
+    }
+  }
 
   SyncStatus _syncStatus = SyncStatus.offlineLocal;
   SyncStatus get syncStatus => _syncStatus;
@@ -154,18 +246,20 @@ class AppState extends ChangeNotifier with PdfSync {
     _calculatorHistory = snapshot.calculatorHistory;
     _calculatorUpdatedAt = snapshot.calculatorUpdatedAt;
     _heart = [...snapshot.heartExercises];
+    _items = [...snapshot.items];
     _deletedIds = List<String>.from(snapshot.deletedIds);
     _readerSettings = await _localStorage.loadReaderSettings();
     _lastSyncedAt = _localStorage.lastSyncedAt;
     _autoUpload = _localStorage.pdfAutoUpload;
     _wifiOnly = _localStorage.pdfWifiOnly;
+    _generalWifiOnly = _localStorage.generalWifiOnly;
 
     // تهيئة Firebase بأمان مع بقاء التطبيق يعمل بالكامل دون اتصال
     final hasFirebase = await _cloudSync.initialize();
     _user = _cloudSync.currentUser;
     if (!hasFirebase) {
       _syncStatus = SyncStatus.offlineLocal;
-      _syncMessage = 'وضع محلي (Offline) مفعّل';
+      _syncMessage = 'محفوظ على الجهاز';
     } else if (_user == null) {
       _syncStatus = SyncStatus.notSignedIn;
       _syncMessage = 'جاهز لتسجيل الدخول عبر جوجل';
@@ -219,6 +313,7 @@ class AppState extends ChangeNotifier with PdfSync {
         calculatorHistory: _calculatorHistory,
         calculatorUpdatedAt: _calculatorUpdatedAt,
         heartExercises: _heart,
+        items: _items,
         deletedIds: _deletedIds,
       );
 
@@ -246,7 +341,7 @@ class AppState extends ChangeNotifier with PdfSync {
   Future<void> syncNow() async {
     if (!_cloudSync.isFirebaseConfigured) {
       _syncStatus = SyncStatus.offlineLocal;
-      _syncMessage = 'البيانات محفوظة محلياً على جهازك.';
+      _syncMessage = 'محفوظ على الجهاز';
       notifyListeners();
       return;
     }
@@ -260,10 +355,40 @@ class AppState extends ChangeNotifier with PdfSync {
     // مزامنة واحدة في كل مرة؛ التعديلات اللاحقة تُعاد جدولتها بعد انتهائها
     if (_syncInFlight) return;
     _syncInFlight = true;
+    final revision = _revision;
     _syncStatus = SyncStatus.syncing;
     notifyListeners();
 
-    final revision = _revision;
+    // إيقاف الرفع السحابي بهدوء عند انقطاع الشبكة مع استمرار الحفظ المحلي
+    try {
+      final networks = await _connectivityCheck();
+      if (networks.isNotEmpty &&
+          networks.every((n) => n == ConnectivityResult.none)) {
+        _syncInFlight = false;
+        _syncStatus = _localStorage.hasPendingSync
+            ? SyncStatus.pendingUpload
+            : SyncStatus.offlineLocal;
+        _syncMessage = _localStorage.hasPendingSync
+            ? 'محفوظ على الجهاز — بانتظار المزامنة'
+            : 'محفوظ على الجهاز';
+        notifyListeners();
+        return;
+      }
+      if (_generalWifiOnly &&
+          !networks.contains(ConnectivityResult.wifi) &&
+          !networks.contains(ConnectivityResult.ethernet)) {
+        _syncInFlight = false;
+        _syncStatus = _localStorage.hasPendingSync
+            ? SyncStatus.pendingUpload
+            : SyncStatus.offlineLocal;
+        _syncMessage = 'محفوظ على الجهاز — بانتظار شبكة Wi-Fi';
+        notifyListeners();
+        return;
+      }
+    } catch (_) {
+      // في بيئة الاختبارات أو عند تعذر قراءة حالة الشبكة نتابع المزامنة كالمعتاد
+    }
+
     // نسخة مستقلة حتى لا تتغير القوائم أثناء الرفع
     final snapshot = LocalSnapshot.fromJson(_buildSnapshot().toJson());
     final SyncResult result;
@@ -298,6 +423,7 @@ class AppState extends ChangeNotifier with PdfSync {
       _calculatorHistory = [...merged.calculatorHistory];
       _calculatorUpdatedAt = merged.calculatorUpdatedAt;
       _heart = [...merged.heartExercises];
+      _items = [...merged.items];
       _deletedIds = [];
       _lastSyncedAt = DateTime.now();
       await _localStorage.saveSnapshot(_buildSnapshot());
@@ -314,6 +440,12 @@ class AppState extends ChangeNotifier with PdfSync {
   }
 
   Future<String?> signInWithGoogle() async {
+    if (_cloudSync.isFirebaseConfigured) {
+      final networks = await _connectivityCheck();
+      if (networks.every((n) => n == ConnectivityResult.none)) {
+        return 'لا يوجد اتصال بالإنترنت. اتصل ثم أعد المحاولة.';
+      }
+    }
     final res = await _cloudSync.signInWithGoogle();
     if (res.user != null) {
       _user = res.user;
@@ -457,6 +589,41 @@ class AppState extends ChangeNotifier with PdfSync {
     await _persistAndScheduleSync();
   }
 
+  /// ينسخ صورة الغلاف إلى مجلد التطبيق ويربطها بالكتاب (على هذا الجهاز)
+  Future<void> setBookCover(String id, String sourcePath) async {
+    final index = _books.indexWhere((b) => b.id == id);
+    if (index == -1) return;
+    final old = _books[index].coverPath;
+    // اسم جديد في كل مرة حتى لا تعرض الذاكرة المؤقتة الصورة القديمة
+    final path = await _localStorage.copyPdfToAppStorage(
+      sourcePath,
+      '${id}_cover_${DateTime.now().millisecondsSinceEpoch}',
+    );
+    _books[index] = _books[index].copyWith(coverPath: path);
+    await _persistAndScheduleSync();
+    await _localStorage.deletePdfFile(old);
+  }
+
+  /// ينسخ ملفاً من اختيار المستخدم إلى مجلد التطبيق ويُرجع مساره
+  Future<String> keepFile(String source, String name) =>
+      _localStorage.copyPdfToAppStorage(source, name);
+
+  Future<void> removeFile(String? path) => _localStorage.deletePdfFile(path);
+
+  /// غلاف PDF الافتراضي: صورة صفحته الأولى. لا يُعدّ تعديلاً على الكتاب.
+  Future<void> generatePdfCover(String id) async {
+    final book = findBook(id);
+    final path = book?.pdfPath;
+    if (book == null || path == null || book.coverPath != null) return;
+    final cover = await renderPdfCover(path);
+    if (cover == null) return;
+    final saved = await _localStorage.copyPdfToAppStorage(cover, '${id}_cover_auto');
+    final index = _books.indexWhere((b) => b.id == id);
+    if (index == -1 || _books[index].coverPath != null) return;
+    _books[index] = _books[index].copyWith(coverPath: saved);
+    await _persistAndScheduleSync();
+  }
+
   Future<void> updateBookProgress({
     required String id,
     required int lastPage,
@@ -513,6 +680,7 @@ class AppState extends ChangeNotifier with PdfSync {
     final removed = _books.removeAt(index);
     _deletedIds.add(id);
     await _persistAndScheduleSync();
+    await _localStorage.deletePdfFile(removed.coverPath);
     if (removed.type == BookType.pdf) {
       await _localStorage.deletePdfFile(removed.pdfPath);
       final path = removed.cloudPath ??
@@ -865,13 +1033,19 @@ class AppState extends ChangeNotifier with PdfSync {
 
   // ============== الرياضات القلبية ==============
 
-  Future<void> addHeartExercise(String title, int targetDays) async {
+  Future<void> addHeartExercise(
+    String title,
+    int targetDays, {
+    int startDays = 0,
+  }) async {
     final now = DateTime.now();
+    final target = targetDays.clamp(1, 9999);
     _heart = [
       HeartExerciseModel(
         id: _uuid.v4(),
         title: title.trim(),
-        targetDays: targetDays.clamp(1, 9999),
+        targetDays: target,
+        startDays: startDays.clamp(0, target - 1),
         createdAt: now,
         updatedAt: now,
       ),
@@ -890,7 +1064,8 @@ class AppState extends ChangeNotifier with PdfSync {
       return false;
     }
     final dates = [...exercise.doneDates, today];
-    final completed = dates.length >= exercise.targetDays;
+    final completed =
+        exercise.startDays + dates.length >= exercise.targetDays;
     _heart[index] = exercise.copyWith(
       doneDates: dates,
       updatedAt: DateTime.now(),
@@ -910,6 +1085,39 @@ class AppState extends ChangeNotifier with PdfSync {
       doneDates: exercise.doneDates.where((d) => d != today).toList(),
       updatedAt: DateTime.now(),
       clearCompleted: true,
+    );
+    await _persistAndScheduleSync();
+  }
+
+  /// «لم أقم به»: يعود العداد إلى الصفر
+  Future<void> resetHeartExercise(String id) async {
+    final index = _heart.indexWhere((e) => e.id == id);
+    if (index == -1) return;
+    _heart[index] = _heart[index].copyWith(
+      startDays: 0,
+      doneDates: const [],
+      updatedAt: DateTime.now(),
+      clearCompleted: true,
+    );
+    await _persistAndScheduleSync();
+  }
+
+  /// «نسيت تسجيله»: تُحتسب الأيام الفائتة
+  Future<void> catchUpHeartExercise(String id) async {
+    final index = _heart.indexWhere((e) => e.id == id);
+    if (index == -1) return;
+    final exercise = _heart[index];
+    final missed = exercise
+        .missedDays(DateTime.now())
+        .take(exercise.remainingDays)
+        .map(DateFormatter.dayKey);
+    final dates = [...exercise.doneDates, ...missed];
+    _heart[index] = exercise.copyWith(
+      doneDates: dates,
+      updatedAt: DateTime.now(),
+      completedAt: exercise.startDays + dates.length >= exercise.targetDays
+          ? DateTime.now()
+          : null,
     );
     await _persistAndScheduleSync();
   }

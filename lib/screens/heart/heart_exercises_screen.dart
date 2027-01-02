@@ -28,10 +28,11 @@ class _HeartExercisesScreenState extends State<HeartExercisesScreen>
   Future<void> _showAddDialog() async {
     final titleCtrl = TextEditingController();
     final daysCtrl = TextEditingController(text: '40');
-    final result = await showDialog<({String title, int days})>(
+    final startCtrl = TextEditingController();
+    final result = await showDialog<({String title, int days, int start})>(
       context: context,
       builder: (ctx) => ControllerScope(
-        controllers: [titleCtrl, daysCtrl],
+        controllers: [titleCtrl, daysCtrl, startCtrl],
         child: AlertDialog(
           title: const Text('رياضة قلبية جديدة'),
           content: SingleChildScrollView(
@@ -58,6 +59,19 @@ class _HeartExercisesScreenState extends State<HeartExercisesScreen>
                     labelText: 'المدة المستهدفة بالأيام',
                   ),
                 ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: startCtrl,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(4),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'موضع البدء (اختياري)',
+                    hintText: 'مثال: 10 إن كنت أتممتها من قبل',
+                  ),
+                ),
               ],
             ),
           ),
@@ -70,7 +84,19 @@ class _HeartExercisesScreenState extends State<HeartExercisesScreen>
               onPressed: () {
                 final days = int.tryParse(daysCtrl.text) ?? 0;
                 if (titleCtrl.text.trim().isEmpty || days < 1) return;
-                Navigator.pop(ctx, (title: titleCtrl.text, days: days));
+                final start = int.tryParse(startCtrl.text) ?? 0;
+                if (start >= days) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('موضع البدء يجب أن يكون أقل من المدة المستهدفة.'),
+                    ),
+                  );
+                  return;
+                }
+                Navigator.pop(
+                  ctx,
+                  (title: titleCtrl.text, days: days, start: start),
+                );
               },
               child: const Text('إضافة'),
             ),
@@ -81,7 +107,11 @@ class _HeartExercisesScreenState extends State<HeartExercisesScreen>
     if (result != null && mounted) {
       await context
           .read<AppState>()
-          .addHeartExercise(result.title, result.days);
+          .addHeartExercise(
+            result.title,
+            result.days,
+            startDays: result.start,
+          );
     }
   }
 
@@ -119,6 +149,36 @@ class _HeartExercisesScreenState extends State<HeartExercisesScreen>
     if (ok && mounted) {
       await context.read<AppState>().deleteHeartExercise(exercise.id);
     }
+  }
+
+  /// تصفير العداد بعد التأكيد مع رسالة ترفع الهمة
+  Future<void> _notDone(HeartExerciseModel exercise) async {
+    final appState = context.read<AppState>();
+    final ok = await confirmAction(
+      context,
+      title: 'لم أقم به',
+      message: 'سيُصفَّر عدّاد «${exercise.title}» ويبدأ من جديد.',
+      confirmLabel: 'تصفير',
+    );
+    if (!ok) return;
+    await appState.resetHeartExercise(exercise.id);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text(
+          'ارفع الهمة فلعلك اليوم ترتفع درجات في الجنة.',
+          textAlign: TextAlign.center,
+          style: _font.copyWith(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إن شاء الله'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -246,6 +306,11 @@ class _HeartExercisesScreenState extends State<HeartExercisesScreen>
                     ),
                   ),
                 ),
+                if (!e.isCompleted)
+                  TextButton(
+                    onPressed: () => _notDone(e),
+                    child: const Text('لم أقم به اليوم'),
+                  ),
                 IconButton(
                   onPressed: () => _delete(e),
                   icon: const Icon(Icons.delete_outline_rounded),
@@ -290,6 +355,32 @@ class _HeartExercisesScreenState extends State<HeartExercisesScreen>
                 ),
               ],
             ),
+            if (e.missedDays(DateTime.now()) case final missed
+                when missed.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'فاتك تسجيل ${missed.length} يوم. هل نسيت وضع الإنجاز أم لم تقم به؟',
+                style: _font.copyWith(
+                  fontSize: 13.5,
+                  color: AppConstants.goldAccent,
+                ),
+              ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton(
+                    onPressed: () => context
+                        .read<AppState>()
+                        .catchUpHeartExercise(e.id),
+                    child: const Text('نسيت تسجيله'),
+                  ),
+                  TextButton(
+                    onPressed: () => _notDone(e),
+                    child: const Text('لم أقم به'),
+                  ),
+                ],
+              ),
+            ],
             if (!e.isCompleted) ...[
               const SizedBox(height: 10),
               ElevatedButton.icon(
