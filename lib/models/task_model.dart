@@ -13,7 +13,7 @@ enum TaskPriority {
   final Color backgroundColor;
 }
 
-/// نموذج مهمة طالب العلم (دون خانة مهام منتهية: عند الإنهاء تُحذف ويُعرض ملخص عدد الأيام)
+/// نموذج مهمة طالب العلم اليومية
 class TaskModel {
   const TaskModel({
     required this.id,
@@ -23,6 +23,8 @@ class TaskModel {
     required this.createdAt,
     required this.updatedAt,
     this.details = '',
+    this.doneDates = const [],
+    this.finishedAt,
   });
 
   final String id;
@@ -33,6 +35,14 @@ class TaskModel {
   final DateTime createdAt;
   final DateTime updatedAt;
 
+  /// الأيام التي أُنجزت فيها المهمة بصيغة yyyy-MM-dd
+  final List<String> doneDates;
+
+  /// وقت نقلها إلى «المنتهى منها»
+  final DateTime? finishedAt;
+
+  bool get isFinished => finishedAt != null;
+
   TaskModel copyWith({
     String? id,
     String? title,
@@ -41,6 +51,9 @@ class TaskModel {
     DateTime? startDate,
     DateTime? createdAt,
     DateTime? updatedAt,
+    List<String>? doneDates,
+    DateTime? finishedAt,
+    bool clearFinished = false,
   }) {
     return TaskModel(
       id: id ?? this.id,
@@ -50,6 +63,8 @@ class TaskModel {
       startDate: startDate ?? this.startDate,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      doneDates: doneDates ?? this.doneDates,
+      finishedAt: clearFinished ? null : finishedAt ?? this.finishedAt,
     );
   }
 
@@ -61,6 +76,8 @@ class TaskModel {
         'startDate': startDate.toIso8601String(),
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
+        'doneDates': doneDates,
+        'finishedAt': finishedAt?.toIso8601String(),
       };
 
   factory TaskModel.fromJson(Map<String, dynamic> json) {
@@ -78,6 +95,10 @@ class TaskModel {
           DateTime.now(),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
           DateTime.now(),
+      doneDates: ((json['doneDates'] as List<dynamic>?) ?? const [])
+          .whereType<String>()
+          .toList(),
+      finishedAt: DateTime.tryParse(json['finishedAt'] as String? ?? ''),
     );
   }
 }

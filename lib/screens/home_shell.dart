@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/constants/app_constants.dart';
@@ -8,11 +9,13 @@ import '../state/app_state.dart';
 import '../widgets/blurred_drawer.dart';
 import '../widgets/top_date_header.dart';
 import 'calculator/calculator_screen.dart';
+import 'heart/heart_exercises_screen.dart';
 import 'counter/matn_counter_screen.dart';
 import 'library/library_screen.dart';
 import 'notes/notes_screen.dart';
 import 'quran/quran_tracker_screen.dart';
 import 'tasks/tasks_screen.dart';
+import 'writing/writing_screen.dart';
 
 /// الهيكل الرئيسي للتطبيق:
 /// - شريط التاريخ العلوي (الهجري أولاً يليه الميلادي)
@@ -36,6 +39,13 @@ class _HomeShellState extends State<HomeShell>
       vsync: this,
       duration: const Duration(milliseconds: 260),
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final appState = context.read<AppState>();
+      final settings = appState.readerSettings;
+      final book = appState.findBook(settings.lastBookId ?? '');
+      if (settings.openLastBook && book != null) openBook(context, book);
+    });
   }
 
   @override
@@ -83,8 +93,9 @@ class _HomeShellState extends State<HomeShell>
     final user = appState.user;
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -101,13 +112,14 @@ class _HomeShellState extends State<HomeShell>
               const SizedBox(height: 10),
               Text(
                 switch (appState.syncStatus) {
-                  SyncStatus.synced => 'جميع بياناتك وتقدمك محفوظة محلياً ومتزامنة مع السحابة.',
+                  SyncStatus.synced => appState.syncMessage ??
+                      'جميع بياناتك وتقدمك محفوظة محلياً ومتزامنة مع السحابة.',
                   SyncStatus.syncing => 'جارٍ مزامنة بياناتك الآن...',
                   SyncStatus.pendingUpload => 'التعديلات محفوظة محلياً وستُرفع تلقائياً عند توفر الاتصال.',
                   SyncStatus.notSignedIn => 'سجّل الدخول عبر حساب جوجل لحفظ ومزامنة بياناتك على السحابة.',
                   SyncStatus.error => appState.syncMessage ?? 'حدث خطأ أثناء المزامنة.',
                   SyncStatus.offlineLocal =>
-                    'التطبيق يعمل بالكامل محلياً (Offline-First) وجميع بياناتك محفوظة بأمان على جهازك. الكود جاهز للربط مع Firebase بمجرد إضافة ملفات الإعداد.',
+                    'المزامنة السحابية غير مفعّلة في هذه النسخة. بياناتك محفوظة بأمان على جهازك.',
                 },
                 style: const TextStyle(
                   fontFamily: AppConstants.fontFamily,
@@ -115,6 +127,34 @@ class _HomeShellState extends State<HomeShell>
                   color: AppConstants.mutedInkColor,
                 ),
               ),
+              if (user != null) ...[
+                const SizedBox(height: 8),
+                ListenableBuilder(
+                  listenable: appState,
+                  builder: (context, _) => Column(
+                    children: [
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('رفع ملفات PDF تلقائياً'),
+                        value: appState.pdfAutoUpload,
+                        activeTrackColor: AppConstants.primaryColor,
+                        onChanged: (v) =>
+                            appState.setPdfSyncOptions(autoUpload: v),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('الرفع عبر الواي فاي فقط'),
+                        subtitle: const Text('لتوفير بيانات الهاتف'),
+                        value: appState.pdfWifiOnly,
+                        activeTrackColor: AppConstants.primaryColor,
+                        onChanged: appState.pdfAutoUpload
+                            ? (v) => appState.setPdfSyncOptions(wifiOnly: v)
+                            : null,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 16),
               if (user == null)
                 ElevatedButton.icon(
@@ -171,6 +211,9 @@ class _HomeShellState extends State<HomeShell>
       AppSection.tasks => const TasksScreen(
           key: ValueKey('section_tasks'),
         ),
+      AppSection.heart => const HeartExercisesScreen(
+          key: ValueKey('section_heart'),
+        ),
       AppSection.notes => const NotesScreen(
           key: ValueKey('section_notes'),
         ),
@@ -180,6 +223,9 @@ class _HomeShellState extends State<HomeShell>
       AppSection.myBooks => const LibraryScreen(
           key: ValueKey('section_my_books'),
           collection: BookCollection.myBooks,
+        ),
+      AppSection.writing => const WritingScreen(
+          key: ValueKey('section_writing'),
         ),
     };
   }
@@ -200,7 +246,10 @@ class _HomeShellState extends State<HomeShell>
         }
         if (current != AppSection.library) {
           appState.setSection(AppSection.library);
+          return;
         }
+        // في واجهة المكتبة: الرجوع يخرج من التطبيق كالمعتاد
+        SystemNavigator.pop();
       },
       child: Stack(
         fit: StackFit.expand,
@@ -281,6 +330,35 @@ class _HomeShellState extends State<HomeShell>
                             onTap: () => appState.setSection(section),
                           ),
                         ),
+                      // في أقصى اليسار: بقية الأقسام
+                      PopupMenuButton<AppSection>(
+                        tooltip: 'بقية الأقسام',
+                        icon: Icon(
+                          Icons.more_horiz_rounded,
+                          color: current.inBottomNav
+                              ? AppConstants.mutedInkColor
+                              : AppConstants.primaryColor,
+                        ),
+                        onSelected: appState.setSection,
+                        itemBuilder: (_) => [
+                          for (final s in const [
+                            AppSection.heart,
+                            AppSection.calculator,
+                            AppSection.myBooks,
+                            AppSection.writing,
+                          ])
+                            PopupMenuItem(
+                              value: s,
+                              child: Row(
+                                children: [
+                                  Icon(s.icon, size: 20),
+                                  const SizedBox(width: 10),
+                                  Text(s.drawerTitle),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),

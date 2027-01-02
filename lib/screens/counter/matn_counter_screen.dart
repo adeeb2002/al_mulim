@@ -6,8 +6,11 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/date_formatter.dart';
+import '../../services/screen_service.dart';
+import '../../widgets/confirm_dialog.dart';
 import '../../state/app_state.dart';
 import '../../widgets/tashkeel_text_field.dart';
+import 'matn_plan_screen.dart';
 
 /// قسم عداد تكرار المتون بأسلوب السبحة الإلكترونية:
 /// - إدخال اسم/نص المتن وتحديد عدد مرات التكرار المستهدف يدوياً
@@ -35,6 +38,7 @@ class _MatnCounterScreenState extends State<MatnCounterScreen> {
   }
 
   Future<void> _strongCompletionHaptic() async {
+    if (await ScreenService.vibrateCompletion()) return;
     await HapticFeedback.heavyImpact();
     await Future<void>.delayed(const Duration(milliseconds: 110));
     await HapticFeedback.heavyImpact();
@@ -87,6 +91,31 @@ class _MatnCounterScreenState extends State<MatnCounterScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
       children: [
+        // خطط حفظ المتون
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              onPressed: () => showNewMatnForm(context),
+              icon: const Icon(Icons.bookmark_add_outlined, size: 19),
+              label: const Text('حفظ متن جديد'),
+            ),
+            for (final plan in appState.itemsOf('matn'))
+              ActionChip(
+                label: Text('${plan['title']}'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        MatnPlanScreen(planId: plan['id'] as String),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
         // إدخال اسم أو نص المتن + تحديد الهدف يدوياً
         Card(
           child: Padding(
@@ -290,6 +319,14 @@ class _MatnCounterScreenState extends State<MatnCounterScreen> {
             onPressed: state.currentCount == 0
                 ? null
                 : () async {
+                    final ok = await confirmAction(
+                      context,
+                      title: 'تصفير العداد',
+                      message:
+                          'سيعود العداد من ${state.currentCount} إلى الصفر. هل تريد المتابعة؟',
+                      confirmLabel: 'تصفير',
+                    );
+                    if (!ok) return;
                     if (state.hapticsEnabled) {
                       unawaited(HapticFeedback.selectionClick());
                     }
@@ -318,7 +355,14 @@ class _MatnCounterScreenState extends State<MatnCounterScreen> {
             ),
             if (state.sessions.isNotEmpty)
               TextButton(
-                onPressed: () => appState.clearMatnSessions(),
+                onPressed: () async {
+                  final ok = await confirmAction(
+                    context,
+                    title: 'مسح سجل الجلسات',
+                    message: 'ستُحذف كل الجلسات المسجلة نهائياً.',
+                  );
+                  if (ok) await appState.clearMatnSessions();
+                },
                 child: const Text('مسح الكل'),
               ),
           ],
@@ -382,7 +426,14 @@ class _MatnCounterScreenState extends State<MatnCounterScreen> {
                   icon: const Icon(Icons.delete_outline_rounded, size: 20),
                   color: AppConstants.mutedInkColor,
                   tooltip: 'حذف الجلسة',
-                  onPressed: () => appState.deleteMatnSession(s.id),
+                  onPressed: () async {
+                    final ok = await confirmAction(
+                      context,
+                      title: 'حذف الجلسة',
+                      message: 'هل تريد حذف هذه الجلسة من السجل؟',
+                    );
+                    if (ok) await appState.deleteMatnSession(s.id);
+                  },
                 ),
               ),
             ),

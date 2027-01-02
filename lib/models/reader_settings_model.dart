@@ -52,26 +52,39 @@ class ReaderSettingsModel {
   const ReaderSettingsModel({
     this.themeMode = ReaderThemeMode.day,
     this.brightness = 1.0,
+    this.useSystemBrightness = true,
     this.fontSize = 20.0,
     this.lineHeight = 2.0,
     this.horizontalPadding = 22.0,
     this.keepScreenAwake = true,
     this.horizontalScroll = false,
+    this.openLastBook = false,
+    this.lastBookId,
   });
 
   final ReaderThemeMode themeMode;
 
-  /// السطوع من 0.2 إلى 1.0 (يُطبّق بطبقة تعتيم ناعمة داخل القارئ)
+  /// سطوع الشاشة داخل القارئ من 0.05 إلى 1.0
   final double brightness;
+
+  /// ترك السطوع كما ضبطه المستخدم في الجهاز
+  final bool useSystemBrightness;
   final double fontSize;
   final double lineHeight;
   final double horizontalPadding;
   final bool keepScreenAwake;
   final bool horizontalScroll;
 
+  /// فتح آخر كتاب تلقائياً عند دخول التطبيق
+  final bool openLastBook;
+  final String? lastBookId;
+
   ReaderSettingsModel copyWith({
+    bool? openLastBook,
+    String? lastBookId,
     ReaderThemeMode? themeMode,
     double? brightness,
+    bool? useSystemBrightness,
     double? fontSize,
     double? lineHeight,
     double? horizontalPadding,
@@ -80,23 +93,29 @@ class ReaderSettingsModel {
   }) {
     return ReaderSettingsModel(
       themeMode: themeMode ?? this.themeMode,
-      brightness: (brightness ?? this.brightness).clamp(0.2, 1.0),
+      brightness: (brightness ?? this.brightness).clamp(0.05, 1.0),
+      useSystemBrightness: useSystemBrightness ?? this.useSystemBrightness,
       fontSize: (fontSize ?? this.fontSize).clamp(14.0, 34.0),
       lineHeight: (lineHeight ?? this.lineHeight).clamp(1.5, 2.8),
       horizontalPadding: (horizontalPadding ?? this.horizontalPadding).clamp(12.0, 48.0),
       keepScreenAwake: keepScreenAwake ?? this.keepScreenAwake,
       horizontalScroll: horizontalScroll ?? this.horizontalScroll,
+      openLastBook: openLastBook ?? this.openLastBook,
+      lastBookId: lastBookId ?? this.lastBookId,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'themeMode': themeMode.name,
         'brightness': brightness,
+        'useSystemBrightness': useSystemBrightness,
         'fontSize': fontSize,
         'lineHeight': lineHeight,
         'horizontalPadding': horizontalPadding,
         'keepScreenAwake': keepScreenAwake,
         'horizontalScroll': horizontalScroll,
+        'openLastBook': openLastBook,
+        'lastBookId': lastBookId,
       };
 
   factory ReaderSettingsModel.fromJson(Map<String, dynamic> json) {
@@ -105,13 +124,16 @@ class ReaderSettingsModel {
         (m) => m.name == json['themeMode'],
         orElse: () => ReaderThemeMode.day,
       ),
-      brightness: ((json['brightness'] as num?)?.toDouble() ?? 1.0).clamp(0.2, 1.0),
+      brightness: ((json['brightness'] as num?)?.toDouble() ?? 1.0).clamp(0.05, 1.0),
+      useSystemBrightness: (json['useSystemBrightness'] as bool?) ?? true,
       fontSize: ((json['fontSize'] as num?)?.toDouble() ?? 20.0).clamp(14.0, 34.0),
       lineHeight: ((json['lineHeight'] as num?)?.toDouble() ?? 2.0).clamp(1.5, 2.8),
       horizontalPadding:
           ((json['horizontalPadding'] as num?)?.toDouble() ?? 22.0).clamp(12.0, 48.0),
       keepScreenAwake: (json['keepScreenAwake'] as bool?) ?? true,
       horizontalScroll: (json['horizontalScroll'] as bool?) ?? false,
+      openLastBook: (json['openLastBook'] as bool?) ?? false,
+      lastBookId: json['lastBookId'] as String?,
     );
   }
 }

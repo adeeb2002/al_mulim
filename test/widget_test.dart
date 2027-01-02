@@ -50,8 +50,8 @@ void main() {
       expect(AppConstants.appName, 'المُلِمُّ لِطَالِبِ العِلْمِ');
     });
 
-    test('الأقسام السبعة في القائمة الجانبية والخمسة في الشريط السفلي', () {
-      expect(AppSection.values.length, 7);
+    test('أقسام القائمة الجانبية التسعة والخمسة في الشريط السفلي', () {
+      expect(AppSection.values.length, 9);
       expect(
         AppSection.bottomNavSections.map((s) => s.navTitle).toList(),
         ['المكتبة', 'متابعة القرآن', 'التكرار', 'المهام', 'الملاحظات'],
@@ -135,7 +135,7 @@ void main() {
       expect(state.counterState.sessions.first.targetCount, 3);
     });
 
-    test('المهام تُحذف عند الإنهاء وتُرجع ملخص عدد الأيام', () async {
+    test('المهمة المنتهاة تُنقل إلى المنتهى منها', () async {
       final state = AppState(
         localStorage: _InMemoryLocalStorage(),
         cloudSync: _OfflineCloudSync(),
@@ -150,9 +150,9 @@ void main() {
       );
       expect(state.tasks.length, 1);
 
-      final summary = await state.finishAndDeleteTask(state.tasks.first.id);
+      await state.finishTask(state.tasks.first.id);
       expect(state.tasks, isEmpty);
-      expect(summary, contains('4 أيام'));
+      expect(state.finishedTasks.single.title, 'حفظ الأربعين النووية');
     });
 
     test('استقلالية المكتبة ومصنفاتي (كُتبي)', () async {
@@ -180,6 +180,9 @@ void main() {
 
   testWidgets('عرض الواجهة الرئيسية مع الاسم والتاريخ الهجري والميلادي والقائمة',
       (tester) async {
+    // القائمة الجانبية كسولة: نطيل الشاشة حتى تُبنى الأقسام كلها
+    tester.view.physicalSize = const Size(2400, 3000);
+    addTearDown(tester.view.reset);
     final state = AppState(
       localStorage: _InMemoryLocalStorage(),
       cloudSync: _OfflineCloudSync(),
@@ -201,7 +204,7 @@ void main() {
     expect(find.textContaining('هـ'), findsOneWidget);
     expect(find.textContaining('م'), findsWidgets);
 
-    // فتح القائمة الجانبية (☰) والتحقق من التغبيش وظهور جميع الأقسام السبعة
+    // فتح القائمة الجانبية (☰) والتحقق من التغبيش وظهور جميع الأقسام
     await tester.tap(find.byIcon(Icons.menu_rounded));
     await tester.pumpAndSettle();
 

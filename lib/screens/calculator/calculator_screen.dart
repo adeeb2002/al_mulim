@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/calculator_engine.dart';
 import '../../state/app_state.dart';
+import '../../widgets/confirm_dialog.dart';
 
 /// قسم الآلة الحاسبة المدمجة والسريعة داخل التطبيق
 class CalculatorScreen extends StatefulWidget {
@@ -96,7 +97,14 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                 ActionChip(
                   avatar: const Icon(Icons.delete_sweep_outlined, size: 16),
                   label: const Text('مسح السجل'),
-                  onPressed: () => appState.clearCalculatorHistory(),
+                  onPressed: () async {
+                    final ok = await confirmAction(
+                      context,
+                      title: 'مسح سجل الحاسبة',
+                      message: 'ستُحذف كل العمليات المسجلة.',
+                    );
+                    if (ok) await appState.clearCalculatorHistory();
+                  },
                 ),
                 const SizedBox(width: 8),
                 for (final entry in history.take(10)) ...[

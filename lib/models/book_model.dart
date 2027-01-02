@@ -24,6 +24,10 @@ class BookModel {
     this.isFavorite = false,
     this.isFinished = false,
     this.cloudSynced = false,
+    this.readOffset,
+    this.cloudPath,
+    this.fileSize,
+    this.coverPath,
   });
 
   final String id;
@@ -48,7 +52,29 @@ class BookModel {
   final DateTime updatedAt;
   final bool cloudSynced;
 
+  /// موضع القراءة في الكتاب النصي (عدد الأحرف غير الفراغية قبله)، ليبقى
+  /// ثابتاً عند تغيير حجم الخط وإعادة تقسيم الصفحات
+  final int? readOffset;
+
+  /// مسار ملف PDF في التخزين السحابي (بعد رفعه)
+  final String? cloudPath;
+
+  /// حجم ملف PDF بالبايت
+  final int? fileSize;
+
+  /// صورة غلاف من اختيار المستخدم (ملف على هذا الجهاز)
+  final String? coverPath;
+
   Color get coverColor => Color(coverColorValue);
+
+  /// قائمة الفنون المرتبطة بالكتاب (يدعم اختيار أكثر من فن مفصولة بـ «،»)
+  List<String> get categories => category
+      .split(RegExp(r'\s*[،,]\s*'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+
+  bool hasCategory(String art) => categories.contains(art.trim());
 
   double get progress {
     if (isFinished) return 1.0;
@@ -73,6 +99,11 @@ class BookModel {
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? cloudSynced,
+    int? readOffset,
+    String? cloudPath,
+    int? fileSize,
+    String? coverPath,
+    bool clearPdfPath = false,
   }) {
     return BookModel(
       id: id ?? this.id,
@@ -81,7 +112,7 @@ class BookModel {
       category: category ?? this.category,
       type: type ?? this.type,
       collection: collection ?? this.collection,
-      pdfPath: pdfPath ?? this.pdfPath,
+      pdfPath: clearPdfPath ? null : pdfPath ?? this.pdfPath,
       textContent: textContent ?? this.textContent,
       coverColorValue: coverColorValue ?? this.coverColorValue,
       lastPage: lastPage ?? this.lastPage,
@@ -91,6 +122,10 @@ class BookModel {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       cloudSynced: cloudSynced ?? this.cloudSynced,
+      readOffset: readOffset ?? this.readOffset,
+      cloudPath: cloudPath ?? this.cloudPath,
+      fileSize: fileSize ?? this.fileSize,
+      coverPath: coverPath ?? this.coverPath,
     );
   }
 
@@ -102,10 +137,17 @@ class BookModel {
         'category': category,
         'type': type.name,
         'collection': collection.name,
-        if (includeLocalPath) 'pdfPath': pdfPath,
+        if (includeLocalPath) ...{
+          'pdfPath': pdfPath,
+          'coverPath': coverPath,
+          'cloudSynced': cloudSynced,
+        },
         'textContent': textContent,
         'coverColorValue': coverColorValue,
         'lastPage': lastPage,
+        'readOffset': readOffset,
+        'cloudPath': cloudPath,
+        'fileSize': fileSize,
         'totalPages': totalPages,
         'isFavorite': isFavorite,
         'isFinished': isFinished,
@@ -134,6 +176,11 @@ class BookModel {
       totalPages: ((json['totalPages'] as num?)?.toInt() ?? 1).clamp(1, 100000),
       isFavorite: (json['isFavorite'] as bool?) ?? false,
       isFinished: (json['isFinished'] as bool?) ?? false,
+      readOffset: (json['readOffset'] as num?)?.toInt(),
+      cloudPath: json['cloudPath'] as String?,
+      fileSize: (json['fileSize'] as num?)?.toInt(),
+      coverPath: json['coverPath'] as String?,
+      cloudSynced: (json['cloudSynced'] as bool?) ?? false,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??

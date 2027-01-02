@@ -1,18 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../models/task_model.dart';
 import '../../state/app_state.dart';
+import '../../widgets/confirm_dialog.dart';
+import '../../widgets/day_refresh.dart';
 import '../../widgets/tashkeel_text_field.dart';
+import 'countdown_tab.dart';
 
 /// قسم مهام طالب العلم:
 /// - إضافة مهمة جديدة مع تحديد مستوى الأولوية وتاريخ بداية المهمة
 /// - عداد الأيام المنقضية منذ تاريخ البداية بشكل مستمر
-/// - عدم وجود خانة للمهام المنتهية: عند الإنهاء تُحذف المهمة وتظهر رسالة تلخّص كم يوماً استمرت قائمة
-class TasksScreen extends StatelessWidget {
+/// - مربع إنجاز يومي لكل مهمة
+/// - عند الإنهاء تُنقل إلى «المنتهى منها»، ويمكن استرجاعها أو حذفها نهائياً
+class TasksScreen extends StatefulWidget {
   const TasksScreen({super.key});
+
+  @override
+  State<TasksScreen> createState() => _TasksScreenState();
+}
+
+class _TasksScreenState extends State<TasksScreen> with DayRefresh {
 
   Future<void> _showAddTaskSheet(BuildContext context) async {
     final titleCtrl = TextEditingController();
@@ -25,7 +36,9 @@ class TasksScreen extends StatelessWidget {
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
-          return Padding(
+          return ControllerScope(
+            controllers: [titleCtrl, detailsCtrl],
+            child: Padding(
             padding: EdgeInsets.fromLTRB(
               18,
               14,
@@ -186,6 +199,7 @@ class TasksScreen extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           );
         },
       ),
@@ -199,67 +213,84 @@ class TasksScreen extends StatelessWidget {
             startDate: startDate,
           );
     }
-    titleCtrl.dispose();
-    detailsCtrl.dispose();
   }
 
-  Future<void> _confirmDeleteTask(
+  Future<void> _finishTask(
     BuildContext context,
     AppState appState,
     TaskModel task,
   ) async {
     final days = DateFormatter.daysSince(task.startDate);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('إنهاء وحذف المهمة'),
-        content: Text(
-          'هل أتممت المهمة «${task.title}» وتريد حذفها؟\n\nالمدة التي استمرت فيها قائمة حتى الآن: ${DateFormatter.formatDaysCount(days)}.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppConstants.primaryColor,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: const Icon(Icons.delete_outline_rounded, size: 18),
-            label: const Text('إنهاء وحذف'),
-          ),
-        ],
-      ),
+    final ok = await confirmAction(
+      context,
+      title: 'إنهاء المهمة',
+      message:
+          'هل تريد نقل «${task.title}» إلى المنتهى منها؟\n\nالمدة: ${DateFormatter.formatDaysCount(days)}، وأُنجزت ${task.doneDates.length} مرة.',
+      confirmLabel: 'إنهاء ونقل',
     );
+    if (ok) await appState.finishTask(task.id);
+  }
 
-    if (confirmed == true && context.mounted) {
-      final summary = await appState.finishAndDeleteTask(task.id);
-      if (context.mounted && summary.isNotEmpty) {
-        await showDialog<void>(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Row(
+  Widget _finishedList(BuildContext context, AppState appState) {
+    final finished = appState.finishedTasks;
+    if (finished.isEmpty) {
+      return const Center(
+        child: Text(
+          'لا توجد مهام منتهى منها بعد',
+          style: TextStyle(
+            fontFamily: AppConstants.fontFamily,
+            color: AppConstants.mutedInkColor,
+          ),
+        ),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
+      itemCount: finished.length,
+      itemBuilder: (context, index) {
+        final task = finished[index];
+        final days = DateFormatter.daysSince(
+          task.startDate,
+          now: task.finishedAt,
+        );
+        return Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ListTile(
+            leading: const Icon(
+              Icons.task_alt_rounded,
+              color: AppConstants.primaryColor,
+            ),
+            title: Text(task.title),
+            subtitle: Text(
+              'استمرت ${days == 0 ? 'أقل من يوم' : DateFormatter.formatDaysCount(days)} • أُنجزت ${task.doneDates.length} مرة\nانتهت في ${DateFormatter.formatGregorian(task.finishedAt!)}',
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  Icons.verified_outlined,
-                  color: AppConstants.primaryColor,
+                IconButton(
+                  icon: const Icon(Icons.restore_rounded),
+                  tooltip: 'إرجاع إلى الجارية',
+                  onPressed: () => appState.restoreTask(task.id),
                 ),
-                SizedBox(width: 8),
-                Text('ملخص المهمة'),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  color: AppConstants.dangerColor,
+                  tooltip: 'حذف نهائي',
+                  onPressed: () async {
+                    final ok = await confirmAction(
+                      context,
+                      title: 'حذف نهائي',
+                      message: 'سيُحذف «${task.title}» من السجل نهائياً.',
+                    );
+                    if (ok) await appState.deleteTask(task.id);
+                  },
+                ),
               ],
             ),
-            content: Text(summary),
-            actions: [
-              ElevatedButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('تم'),
-              ),
-            ],
           ),
         );
-      }
-    }
+      },
+    );
   }
 
   @override
@@ -267,8 +298,15 @@ class TasksScreen extends StatelessWidget {
     final appState = context.watch<AppState>();
     final tasks = appState.tasks;
 
-    return Scaffold(
-      body: tasks.isEmpty
+    final today = DateFormatter.dayKey(DateTime.now());
+    bool isDone(TaskModel t) => t.doneDates.contains(today);
+    // المكتملة اليوم تنزل إلى أسفل القائمة
+    final ordered = [
+      ...tasks.where((t) => !isDone(t)),
+      ...tasks.where(isDone),
+    ];
+    final firstDone = ordered.indexWhere(isDone);
+    final Widget active = tasks.isEmpty
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(28),
@@ -299,7 +337,7 @@ class TasksScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'أضف مهمتك العلمية وحدد أولويتها وتاريخ بدايتها، وسيحسب التطبيق الأيام المنقضية حتى تحذفها عند الإنجاز.',
+                      'أضف مهمتك العلمية وحدد أولويتها وتاريخ بدايتها، وعلّم إنجازها كل يوم.',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: AppConstants.fontFamily,
@@ -313,11 +351,12 @@ class TasksScreen extends StatelessWidget {
             )
           : ListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 92),
-              itemCount: tasks.length,
+              itemCount: ordered.length,
               itemBuilder: (context, index) {
-                final task = tasks[index];
+                final task = ordered[index];
+                final done = isDone(task);
                 final days = DateFormatter.daysSince(task.startDate);
-                return Card(
+                final card = Card(
                   margin: const EdgeInsets.only(bottom: 10),
                   child: Padding(
                     padding: const EdgeInsets.all(14),
@@ -327,6 +366,20 @@ class TasksScreen extends StatelessWidget {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            SizedBox(
+                              width: 30,
+                              height: 26,
+                              child: Checkbox(
+                                value: done,
+                                activeColor: AppConstants.primaryColor,
+                                semanticLabel: 'أنجزتها اليوم',
+                                onChanged: (v) => appState.setTaskDoneToday(
+                                  task.id,
+                                  v ?? false,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 9,
@@ -355,19 +408,25 @@ class TasksScreen extends StatelessWidget {
                             Expanded(
                               child: Text(
                                 task.title,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontFamily: AppConstants.fontFamily,
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
+                                  decoration: done
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                  color: done
+                                      ? AppConstants.mutedInkColor
+                                      : null,
                                 ),
                               ),
                             ),
                             IconButton(
                               onPressed: () =>
-                                  _confirmDeleteTask(context, appState, task),
+                                  _finishTask(context, appState, task),
                               icon: const Icon(Icons.delete_outline_rounded),
                               color: AppConstants.dangerColor,
-                              tooltip: 'إنهاء وحذف المهمة',
+                              tooltip: 'إنهاء المهمة',
                               visualDensity: VisualDensity.compact,
                             ),
                           ],
@@ -426,12 +485,75 @@ class TasksScreen extends StatelessWidget {
                     ),
                   ),
                 );
+                if (index != firstDone) return card;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                      child: Text(
+                        'المكتمل (${ordered.length - firstDone})',
+                        style: const TextStyle(
+                          fontFamily: AppConstants.fontFamily,
+                          fontWeight: FontWeight.w700,
+                          color: AppConstants.mutedInkColor,
+                        ),
+                      ),
+                    ),
+                    card,
+                  ],
+                );
               },
+            );
+
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        body: Column(
+          children: [
+            TabBar(
+              labelColor: AppConstants.primaryColor,
+              indicatorColor: AppConstants.primaryColor,
+              labelStyle: const TextStyle(
+                fontFamily: AppConstants.fontFamily,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+              ),
+              tabs: [
+                const Tab(text: 'المهام الجارية'),
+                Tab(text: 'المنتهى منه (${appState.finishedTasks.length})'),
+                const Tab(text: 'المؤقت'),
+              ],
             ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showAddTaskSheet(context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('مهمة جديدة'),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  active,
+                  _finishedList(context, appState),
+                  const CountdownTab(),
+                ],
+              ),
+            ),
+          ],
+        ),
+        floatingActionButton: Builder(
+          builder: (context) {
+            final tabs = DefaultTabController.of(context);
+            return ListenableBuilder(
+              listenable: tabs,
+              builder: (context, _) {
+                final timer = tabs.index == 2;
+                return FloatingActionButton.extended(
+                  onPressed: () => timer
+                      ? CountdownTab.showEditor(context)
+                      : _showAddTaskSheet(context),
+                  icon: const Icon(Icons.add_rounded),
+                  label: Text(timer ? 'عداد جديد' : 'مهمة جديدة'),
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

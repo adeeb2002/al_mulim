@@ -6,9 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:provider/provider.dart';
 
+import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../models/reader_settings_model.dart';
+import '../../services/screen_service.dart';
 import '../../state/app_state.dart';
+import '../../widgets/pdf_cloud_widgets.dart';
 import 'reader_settings_sheet.dart';
 
 /// قارئ ملفات PDF المتكامل (مستوحى من Moon+ Reader):
@@ -101,7 +104,9 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     final controller = TextEditingController(text: '$_currentPage');
     final target = await showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => ControllerScope(
+        controllers: [controller],
+        child: AlertDialog(
         title: const Text('الانتقال السريع إلى صفحة'),
         content: TextField(
           controller: controller,
@@ -128,8 +133,8 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
           ),
         ],
       ),
+      ),
     );
-    controller.dispose();
     if (target != null && _pdfController.isReady) {
       await _pdfController.goToPage(pageNumber: target);
     }
@@ -158,6 +163,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
 
   @override
   void dispose() {
+    ScreenService.release();
     // ضمان إعادة النظام والاتجاهات عند مغادرة شاشة القارئ
     SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
@@ -210,17 +216,11 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
               icon: const Icon(Icons.arrow_back_rounded),
               onPressed: _handleBackToLibrary,
             ),
-            title: const Text('تعذّر فتح الكتاب'),
+            title: Text(book?.title ?? 'تعذّر فتح الكتاب'),
           ),
-          body: const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'لم يُعثر على ملف PDF المحلي لهذا الكتاب. قد يكون قد حُذف من الجهاز.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
+          body: book == null
+              ? const Center(child: Text('لم يعد هذا الكتاب موجوداً.'))
+              : PdfDownloadView(book: book),
         ),
       );
     }
@@ -232,7 +232,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
     }
 
     final mode = settings.themeMode;
-    final darkOverlayAlpha = (1.0 - settings.brightness).clamp(0.0, 0.78);
+    ScreenService.apply(settings);
     final barBg = mode.barColor;
     final barFg = mode.isDark ? Colors.white : AppConstants.inkColor;
     final barMuted =
@@ -269,7 +269,10 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                 controller: _pdfController,
                 initialPageNumber: _currentPage,
                 params: PdfViewerParams(
-                  backgroundColor: mode.backgroundColor,
+                  // يُعكس مسبقاً في الوضع الليلي لأن مرشح العكس يشمل الخلفية
+                  backgroundColor: mode == ReaderThemeMode.night
+                      ? const Color(0xFFF1EDEA)
+                      : mode.backgroundColor,
                   margin: 8,
                   sizeDelegateProvider: const PdfViewerSizeDelegateProviderLegacy(
                     maxScale: 6.0,
@@ -327,14 +330,6 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
             if (mode.tintColor != Colors.transparent)
               IgnorePointer(
                 child: Container(color: mode.tintColor),
-              ),
-
-            // طبقة التحكم في السطوع داخل القارئ
-            if (darkOverlayAlpha > 0.01)
-              IgnorePointer(
-                child: Container(
-                  color: Colors.black.withValues(alpha: darkOverlayAlpha),
-                ),
               ),
 
             // الشريط العلوي (يظهر ويختفي بالنقر على الشاشة)
@@ -412,16 +407,6 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                       tooltip: 'المفضلة',
                     ),
                     IconButton(
-                      onPressed: _toggleOrientation,
-                      icon: Icon(
-                        _isLandscape
-                            ? Icons.screen_lock_portrait_rounded
-                            : Icons.screen_rotation_rounded,
-                      ),
-                      color: barFg,
-                      tooltip: _isLandscape ? 'الوضع العمودي' : 'تدوير للوضع الأفقي',
-                    ),
-                    IconButton(
                       onPressed: () => _openSettingsSheet(settings),
                       icon: const Icon(Icons.tune_rounded),
                       color: barFg,
@@ -468,7 +453,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                                     pageNumber: _currentPage - 1,
                                   )
                               : null,
-                          icon: const Icon(Icons.chevron_right_rounded),
+                          icon: const Icon(Icons.chevron_left_rounded),
                           color: barFg,
                           tooltip: 'الصفحة السابقة',
                         ),
@@ -479,6 +464,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                             min: 1.0,
                             max: math.max(1.0, _totalPages.toDouble()),
                             activeColor: AppConstants.primaryColor,
+                            inactiveColor: barMuted.withValues(alpha: 0.35),
                             onChanged: _totalPages > 1
                                 ? (v) => setState(() => _sliderDragValue = v)
                                 : null,
@@ -503,7 +489,7 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                                         pageNumber: _currentPage + 1,
                                       )
                                   : null,
-                          icon: const Icon(Icons.chevron_left_rounded),
+                          icon: const Icon(Icons.chevron_right_rounded),
                           color: barFg,
                           tooltip: 'الصفحة التالية',
                         ),
@@ -522,6 +508,16 @@ class _PdfReaderScreenState extends State<PdfReaderScreen> {
                             foregroundColor: barFg,
                             visualDensity: VisualDensity.compact,
                           ),
+                        ),
+                        IconButton(
+                          onPressed: _toggleOrientation,
+                          icon: Icon(
+                            _isLandscape
+                                ? Icons.screen_lock_portrait_rounded
+                                : Icons.screen_rotation_rounded,
+                          ),
+                          color: barFg,
+                          tooltip: _isLandscape ? 'الوضع العمودي' : 'تدوير للوضع الأفقي',
                         ),
                         TextButton.icon(
                           onPressed: () =>

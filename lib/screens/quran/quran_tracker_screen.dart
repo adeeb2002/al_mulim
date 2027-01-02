@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../widgets/controller_scope.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/quran_data.dart';
-import '../../core/utils/date_formatter.dart';
 import '../../models/quran_wird_model.dart';
 import '../../state/app_state.dart';
 import '../../widgets/tashkeel_text_field.dart';
@@ -59,11 +59,16 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
             .clamp(1, 30);
         return 'من الجزء ${q.currentJuz} إلى الجزء $end';
       case WirdUnit.ayahs:
-        final startG = QuranData.toGlobalAyah(q.currentSurah, q.currentAyah);
-        final endG = (forward ? startG + amount - 1 : startG - amount + 1)
-            .clamp(1, QuranData.totalAyahs);
-        final startPos = QuranData.fromGlobalAyah(startG);
-        final endPos = QuranData.fromGlobalAyah(endG);
+        final start = QuranData.readingIndex(
+          q.currentSurah,
+          q.currentAyah,
+          reverse: !forward,
+        );
+        final startPos = QuranData.fromReadingIndex(start, reverse: !forward);
+        final endPos = QuranData.fromReadingIndex(
+          start + amount - 1,
+          reverse: !forward,
+        );
         return 'من ${startPos.surah.name} (${startPos.ayah}) إلى ${endPos.surah.name} (${endPos.ayah})';
     }
   }
@@ -93,6 +98,8 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
     QuranTrackerState q,
   ) async {
     int selectedSurah = q.currentSurah;
+    // آخر ما عدّله المستخدم يحدد الموضع: رقم الصفحة أم السورة والآية
+    bool pageEdited = false;
     final pageCtrl = TextEditingController(text: '${q.currentPage}');
     final ayahCtrl = TextEditingController(text: '${q.currentAyah}');
 
@@ -101,7 +108,9 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) {
           final surah = QuranData.byNumber(selectedSurah);
-          return AlertDialog(
+          return ControllerScope(
+            controllers: [pageCtrl, ayahCtrl],
+            child: AlertDialog(
             title: const Text('تحديد موضع القراءة الحالي'),
             content: SingleChildScrollView(
               child: Column(
@@ -126,6 +135,7 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
                       if (v == null) return;
                       final chosen = QuranData.byNumber(v);
                       setDlgState(() {
+                        pageEdited = false;
                         selectedSurah = v;
                         pageCtrl.text = '${chosen.startPage}';
                         ayahCtrl.text = '1';
@@ -138,6 +148,7 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
                       Expanded(
                         child: TextField(
                           controller: pageCtrl,
+                          onChanged: (_) => pageEdited = true,
                           keyboardType: TextInputType.number,
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
@@ -151,6 +162,7 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
                       Expanded(
                         child: TextField(
                           controller: ayahCtrl,
+                          onChanged: (_) => pageEdited = false,
                           keyboardType: TextInputType.number,
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
@@ -175,6 +187,7 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
                 child: const Text('اعتماد الموضع'),
               ),
             ],
+          ),
           );
         },
       ),
@@ -183,14 +196,17 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
     if (saved == true) {
       final page = int.tryParse(pageCtrl.text.trim()) ?? q.currentPage;
       final ayah = int.tryParse(ayahCtrl.text.trim()) ?? 1;
-      await appState.updateQuranConfig(
-        currentSurah: selectedSurah,
-        currentAyah: ayah,
-        currentPage: page.clamp(1, QuranData.totalPages),
-      );
+      if (pageEdited) {
+        await appState.updateQuranConfig(
+          currentPage: page.clamp(1, QuranData.totalPages),
+        );
+      } else {
+        await appState.updateQuranConfig(
+          currentSurah: selectedSurah,
+          currentAyah: ayah,
+        );
+      }
     }
-    pageCtrl.dispose();
-    ayahCtrl.dispose();
   }
 
   @override
@@ -393,8 +409,8 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
                                 dir == QuranDirection.fromFatihaToNas;
                             appState.updateQuranConfig(
                               direction: dir,
-                              currentPage: q.logs.isEmpty
-                                  ? (isForward ? 1 : QuranData.totalPages)
+                              currentSurah: q.logs.isEmpty
+                                  ? (isForward ? 1 : QuranData.totalSurahs)
                                   : null,
                             );
                           },
@@ -526,67 +542,6 @@ class _QuranTrackerScreenState extends State<QuranTrackerScreen> {
           ),
         ),
 
-        const SizedBox(height: 18),
-
-        // سجل الأوراد المنجزة
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'سجل الأوراد (${q.logs.length})',
-              style: const TextStyle(
-                fontFamily: AppConstants.fontFamily,
-                fontSize: 15.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (q.logs.isNotEmpty)
-              TextButton(
-                onPressed: () => appState.clearQuranLogs(),
-                child: const Text('مسح السجل'),
-              ),
-          ],
-        ),
-        if (q.logs.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text(
-              'لم يُسجَّل ورد بعد. ابدأ بإتمام وردك الأول أعلاه.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: AppConstants.fontFamily,
-                fontSize: 13.5,
-                color: AppConstants.mutedInkColor,
-              ),
-            ),
-          )
-        else
-          for (final log in q.logs.take(15))
-            Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                leading: const Icon(
-                  Icons.check_circle_rounded,
-                  color: AppConstants.primaryColor,
-                ),
-                title: Text(
-                  log.summary,
-                  style: const TextStyle(
-                    fontFamily: AppConstants.fontFamily,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                subtitle: Text(
-                  '${log.direction.label} • ${DateFormatter.formatDateTimeShort(log.completedAt)}',
-                  style: const TextStyle(
-                    fontFamily: AppConstants.fontFamily,
-                    fontSize: 11.5,
-                    color: AppConstants.mutedInkColor,
-                  ),
-                ),
-              ),
-            ),
       ],
     );
   }

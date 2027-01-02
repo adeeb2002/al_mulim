@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../core/constants/app_constants.dart';
 import '../models/book_model.dart';
+import 'pdf_cloud_widgets.dart';
 
 /// عرض الكتب على هيئة رفوف مكتبة حقيقية مستوحاة من تطبيق (Moon+ Reader)
 class BookshelfView extends StatelessWidget {
@@ -11,12 +14,16 @@ class BookshelfView extends StatelessWidget {
     required this.onOpenBook,
     required this.onBookOptions,
     required this.onToggleFavorite,
+    this.stopPages = const {},
   });
 
   final List<BookModel> books;
   final ValueChanged<BookModel> onOpenBook;
   final ValueChanged<BookModel> onBookOptions;
   final ValueChanged<BookModel> onToggleFavorite;
+
+  /// صفحة توقف ورد القراءة لكل كتاب له ورد
+  final Map<String, int> stopPages;
 
   @override
   Widget build(BuildContext context) {
@@ -35,19 +42,38 @@ class BookshelfView extends StatelessWidget {
           rows.add(books.sublist(i, end));
         }
 
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
+        return DecoratedBox(
+          // خشب خلف الرفوف بألوانها، وتكرار التدرّج يوحي بالألواح
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment(-1, 0),
+              end: Alignment(-0.5, 0.02),
+              colors: [
+                Color(0xFF8C643F),
+                Color(0xFF9C7248),
+                Color(0xFF86603C),
+                Color(0xFF94693F),
+                Color(0xFF6F4C2E),
+              ],
+              stops: [0.0, 0.34, 0.6, 0.985, 1.0],
+              tileMode: TileMode.repeated,
+            ),
+          ),
+          child: ListView.builder(
+          padding: const EdgeInsets.fromLTRB(6, 12, 6, 92),
           itemCount: rows.length,
           itemBuilder: (context, rowIndex) {
             final rowBooks = rows[rowIndex];
             return _ShelfRow(
               books: rowBooks,
+              stopPages: stopPages,
               booksPerRow: booksPerRow,
               onOpenBook: onOpenBook,
               onBookOptions: onBookOptions,
               onToggleFavorite: onToggleFavorite,
             );
           },
+          ),
         );
       },
     );
@@ -61,8 +87,10 @@ class _ShelfRow extends StatelessWidget {
     required this.onOpenBook,
     required this.onBookOptions,
     required this.onToggleFavorite,
+    required this.stopPages,
   });
 
+  final Map<String, int> stopPages;
   final List<BookModel> books;
   final int booksPerRow;
   final ValueChanged<BookModel> onOpenBook;
@@ -76,18 +104,8 @@ class _ShelfRow extends StatelessWidget {
       child: Column(
         children: [
           // مساحة الكتب المستندة فوق الرف الخشبي
-          Container(
-            padding: const EdgeInsets.fromLTRB(10, 14, 10, 0),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0x00F6F2EC),
-                  Color(0x66F2ECE1),
-                ],
-              ),
-            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 14, 6, 0),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -95,9 +113,10 @@ class _ShelfRow extends StatelessWidget {
                   Expanded(
                     child: i < books.length
                         ? Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 5),
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
                             child: _BookCoverCard(
                               book: books[i],
+                              stopPage: stopPages[books[i].id],
                               onTap: () => onOpenBook(books[i]),
                               onLongPress: () => onBookOptions(books[i]),
                               onFavoriteTap: () => onToggleFavorite(books[i]),
@@ -169,8 +188,10 @@ class _BookCoverCard extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     required this.onFavoriteTap,
+    this.stopPage,
   });
 
+  final int? stopPage;
   final BookModel book;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
@@ -214,6 +235,15 @@ class _BookCoverCard extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
+              if (book.coverPath != null)
+                Image.file(
+                  File(book.coverPath!),
+                  fit: BoxFit.cover,
+                  cacheWidth: 360,
+                  // إن فُقدت الصورة يظهر الغلاف المرسوم تحتها
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+
               // إطار زخرفي خفيف مستوحى من تجليد الكتب العلمية الكلاسيكي
               Positioned.fill(
                 child: Container(
@@ -227,43 +257,33 @@ class _BookCoverCard extends StatelessWidget {
                   ),
                 ),
               ),
-              // المحتوى الداخلي للغلاف (العنوان، المؤلف، الشارة)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 22, 13, 18),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      book.title,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
+              // بلا غلاف مرفق: الكتاب النصي يظهر بصفحته الأولى
+              if (book.coverPath == null && book.type == BookType.text)
+                _FirstPage(book: book)
+              else if (book.coverPath == null)
+                _TitleCover(book: book),
+
+              if (stopPage != null)
+                Positioned(
+                  top: 25,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    color: AppConstants.pureWhite.withValues(alpha: 0.92),
+                    child: Text(
+                      'تتوقف عند ص $stopPage',
+                      maxLines: 1,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontFamily: AppConstants.fontFamily,
-                        fontSize: 12.2,
+                        fontSize: 9,
                         fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                        color: AppConstants.primaryDark,
                         height: 1.5,
                       ),
                     ),
-                    if (book.author.isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Text(
-                        book.author,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontFamily: AppConstants.fontFamily,
-                          fontSize: 9.8,
-                          color: Colors.white.withValues(alpha: 0.85),
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
-              ),
 
               // أيقونة المفضلة أعلى الغلاف
               Positioned(
@@ -272,8 +292,12 @@ class _BookCoverCard extends StatelessWidget {
                 child: InkWell(
                   onTap: onFavoriteTap,
                   borderRadius: BorderRadius.circular(14),
-                  child: Padding(
+                  child: Container(
                     padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: Color(0x4D000000),
+                      shape: BoxShape.circle,
+                    ),
                     child: Icon(
                       book.isFavorite
                           ? Icons.star_rounded
@@ -310,6 +334,13 @@ class _BookCoverCard extends StatelessWidget {
                 ),
               ),
 
+              // حالة الملف في السحابة
+              Positioned(
+                left: 4,
+                bottom: 21,
+                child: PdfCloudBadge(book: book),
+              ),
+
               // شريط الحالة أسفل الغلاف (مكتمل أو نسبة التقدم)
               Positioned(
                 left: 0,
@@ -340,6 +371,101 @@ class _BookCoverCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _FirstPage extends StatelessWidget {
+  const _FirstPage({required this.book});
+
+  final BookModel book;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = book.textContent ?? '';
+    final start = content
+        .substring(0, content.length < 400 ? content.length : 400)
+        .replaceAll(RegExp(r'^#+ +', multiLine: true), '');
+    const style = TextStyle(
+      fontFamily: AppConstants.fontFamily,
+      color: AppConstants.inkColor,
+      height: 1.5,
+    );
+    return Container(
+      color: const Color(0xFFFBF7EC),
+      margin: const EdgeInsets.only(right: 7),
+      padding: const EdgeInsets.fromLTRB(7, 22, 7, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            book.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: style.copyWith(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: book.coverColor,
+            ),
+          ),
+          if (book.author.isNotEmpty)
+            Text(
+              book.author,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: style.copyWith(fontSize: 8),
+            ),
+          Divider(height: 8, color: book.coverColor),
+          Expanded(
+            child: Text(
+              start,
+              overflow: TextOverflow.fade,
+              textAlign: TextAlign.justify,
+              style: style.copyWith(fontSize: 6.5),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TitleCover extends StatelessWidget {
+  const _TitleCover({required this.book});
+
+  final BookModel book;
+
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(
+      fontFamily: AppConstants.fontFamily,
+      color: Colors.white,
+      height: 1.5,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 22, 13, 18),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            book.title,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: style.copyWith(fontSize: 12.2, fontWeight: FontWeight.w700),
+          ),
+          if (book.author.isNotEmpty)
+            Text(
+              book.author,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: style.copyWith(fontSize: 9.8),
+            ),
+        ],
       ),
     );
   }

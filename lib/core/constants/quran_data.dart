@@ -1,3 +1,5 @@
+import 'quran_page_data.dart';
+
 /// بيانات سور القرآن الكريم الـ 114 (المصحف المدني - 604 صفحة، 6236 آية)
 class SurahInfo {
   const SurahInfo({
@@ -179,15 +181,60 @@ abstract final class QuranData {
     return (surah: surahs.last, ayah: surahs.last.ayahCount);
   }
 
+  /// رقم الصفحة التي تقع فيها الآية
+  static int pageOfAyah(int surahNumber, int ayahNumber) =>
+      _lastStartNotAfter(quranPageStartAyahs, toGlobalAyah(surahNumber, ayahNumber));
+
+  static int juzOfAyah(int surahNumber, int ayahNumber) =>
+      _lastStartNotAfter(quranJuzStartAyahs, toGlobalAyah(surahNumber, ayahNumber));
+
+  static ({SurahInfo surah, int ayah}) firstAyahOfPage(int page) =>
+      fromGlobalAyah(quranPageStartAyahs[page.clamp(1, totalPages) - 1]);
+
+  static ({SurahInfo surah, int ayah}) firstAyahOfJuz(int juz) =>
+      fromGlobalAyah(quranJuzStartAyahs[juz.clamp(1, totalJuz) - 1]);
+
   static int pageForJuz(int juz) {
-    final j = juz.clamp(1, 30);
-    if (j == 1) return 1;
-    return ((j - 1) * 20 + 2).clamp(1, totalPages);
+    final start = firstAyahOfJuz(juz);
+    return pageOfAyah(start.surah.number, start.ayah);
   }
 
   static int juzForPage(int page) {
-    final p = page.clamp(1, totalPages);
-    if (p <= 1) return 1;
-    return (((p - 2) ~/ 20) + 1).clamp(1, 30);
+    final first = firstAyahOfPage(page);
+    return juzOfAyah(first.surah.number, first.ayah);
+  }
+
+  /// ترتيب الآية في مسار القراءة (1..6236). في اتجاه «من الناس إلى الفاتحة»
+  /// تُعكس السور، أما الآيات داخل السورة فتُقرأ بترتيبها المعتاد.
+  static int readingIndex(int surahNumber, int ayahNumber, {required bool reverse}) {
+    final global = toGlobalAyah(surahNumber, ayahNumber);
+    if (!reverse) return global;
+    final s = byNumber(surahNumber);
+    final endOfSurah = toGlobalAyah(s.number, s.ayahCount);
+    return totalAyahs - endOfSurah + (global - toGlobalAyah(s.number, 1) + 1);
+  }
+
+  static ({SurahInfo surah, int ayah}) fromReadingIndex(int index, {required bool reverse}) {
+    var remaining = index.clamp(1, totalAyahs);
+    if (!reverse) return fromGlobalAyah(remaining);
+    for (final s in surahs.reversed) {
+      if (remaining <= s.ayahCount) return (surah: s, ayah: remaining);
+      remaining -= s.ayahCount;
+    }
+    return (surah: surahs.first, ayah: surahs.first.ayahCount);
+  }
+
+  static int _lastStartNotAfter(List<int> starts, int value) {
+    var low = 0;
+    var high = starts.length - 1;
+    while (low < high) {
+      final mid = (low + high + 1) ~/ 2;
+      if (starts[mid] <= value) {
+        low = mid;
+      } else {
+        high = mid - 1;
+      }
+    }
+    return low + 1;
   }
 }

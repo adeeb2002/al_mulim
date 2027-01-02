@@ -1,3 +1,5 @@
+import '../core/constants/quran_data.dart';
+
 /// اتجاه متابعة القرآن الكريم
 enum QuranDirection {
   fromFatihaToNas('من الفاتحة إلى الناس'),
@@ -135,9 +137,12 @@ class QuranTrackerState {
             ? ((currentJuz - 1) / 30).clamp(0.0, 1.0)
             : ((30 - currentJuz) / 30).clamp(0.0, 1.0);
       case WirdUnit.ayahs:
-        return direction == QuranDirection.fromFatihaToNas
-            ? ((currentPage - 1) / 604).clamp(0.0, 1.0)
-            : ((604 - currentPage) / 604).clamp(0.0, 1.0);
+        final index = QuranData.readingIndex(
+          currentSurah,
+          currentAyah,
+          reverse: direction == QuranDirection.fromNasToFatiha,
+        );
+        return ((index - 1) / QuranData.totalAyahs).clamp(0.0, 1.0);
     }
   }
 

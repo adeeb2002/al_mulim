@@ -81,6 +81,13 @@ enum AppSection {
     activeIcon: Icons.task_alt_rounded,
     inBottomNav: true,
   ),
+  heart(
+    drawerTitle: 'الرياضات القلبية',
+    navTitle: 'الرياضات',
+    icon: Icons.favorite_border_rounded,
+    activeIcon: Icons.favorite_rounded,
+    inBottomNav: false,
+  ),
   notes(
     drawerTitle: 'الملاحظات',
     navTitle: 'الملاحظات',
@@ -100,6 +107,13 @@ enum AppSection {
     navTitle: 'مصنفاتي',
     icon: Icons.auto_stories_outlined,
     activeIcon: Icons.auto_stories_rounded,
+    inBottomNav: false,
+  ),
+  writing(
+    drawerTitle: 'الكتابة',
+    navTitle: 'الكتابة',
+    icon: Icons.edit_note_outlined,
+    activeIcon: Icons.edit_note_rounded,
     inBottomNav: false,
   );
 
